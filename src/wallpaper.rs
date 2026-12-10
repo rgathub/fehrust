@@ -67,7 +67,7 @@ fn set_registry_wallpaper_style(style: &str, tile: &str) -> Result<()> {
         .map_err(|_| Error::new(E_FAIL, "Failed to open Desktop registry key"))?;
 
         let style_name: Vec<u16> = "WallpaperStyle\0".encode_utf16().collect();
-        let style_val: Vec<u8> = style.bytes().chain(std::iter::once(0)).collect();
+        let style_val = reg_sz_bytes(style);
         RegSetValueExW(
             hkey,
             PCWSTR(style_name.as_ptr()),
@@ -82,7 +82,7 @@ fn set_registry_wallpaper_style(style: &str, tile: &str) -> Result<()> {
         })?;
 
         let tile_name: Vec<u16> = "TileWallpaper\0".encode_utf16().collect();
-        let tile_val: Vec<u8> = tile.bytes().chain(std::iter::once(0)).collect();
+        let tile_val = reg_sz_bytes(tile);
         RegSetValueExW(
             hkey,
             PCWSTR(tile_name.as_ptr()),
@@ -98,5 +98,25 @@ fn set_registry_wallpaper_style(style: &str, tile: &str) -> Result<()> {
 
         let _ = RegCloseKey(hkey);
         Ok(())
+    }
+}
+
+/// Encode a string as REG_SZ data: UTF-16LE with a terminating NUL.
+fn reg_sz_bytes(value: &str) -> Vec<u8> {
+    value
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .flat_map(u16::to_le_bytes)
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::reg_sz_bytes;
+
+    #[test]
+    fn reg_sz_bytes_is_utf16_with_terminator() {
+        assert_eq!(reg_sz_bytes("10"), vec![b'1', 0, b'0', 0, 0, 0]);
+        assert_eq!(reg_sz_bytes("0"), vec![b'0', 0, 0, 0]);
     }
 }

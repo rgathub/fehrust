@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixed wallpaper Fill and Span modes writing invalid registry values.
+- `--move` no longer overwrites a file of the same name in the destination.
+- Rotate-and-save now releases the source file before replacing it and cleans up its temp file on failure.
+
+### Changed
+
+- Rotate-and-save is lossless for JPEGs with an EXIF orientation tag (only the tag is rewritten); other files are re-encoded.
+- Delete (`e`) now sends the image to the Recycle Bin.
+- Remote cache file names use a stable hash.
+
 ## [0.3.0] - 2026-09-26
 
 ### Added

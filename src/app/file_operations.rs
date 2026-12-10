@@ -22,9 +22,9 @@ impl AppState {
         self.current_image = None;
         self.renderer.clear_bitmap();
 
-        match std::fs::remove_file(&path) {
+        match recycle_file(&path) {
             Ok(()) => {
-                eprintln!("Deleted: {}", path.display());
+                eprintln!("Moved to Recycle Bin: {}", path.display());
                 if !self.filelist.remove_current() {
                     unsafe {
                         let _ = DestroyWindow(hwnd);
@@ -96,5 +96,63 @@ impl AppState {
                 window::invalidate(hwnd);
             }
         }
+    }
+}
+
+/// Send a file to the Recycle Bin so a delete can be undone.
+fn recycle_file(path: &Path) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::Win32::UI::Shell::{
+        FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT,
+        FOF_WANTNUKEWARNING, SHFILEOPSTRUCTW, SHFileOperationW,
+    };
+    use windows::core::PCWSTR;
+
+    let absolute = std::path::absolute(path)?;
+    // pFrom is a list of paths ending in a double NUL.
+    let from: Vec<u16> = absolute.as_os_str().encode_wide().chain([0, 0]).collect();
+    let mut op = SHFILEOPSTRUCTW {
+        wFunc: FO_DELETE,
+        pFrom: PCWSTR(from.as_ptr()),
+        // FOF_WANTNUKEWARNING asks before deleting permanently when the file
+        // cannot go to the Recycle Bin (e.g. on a network share).
+        fFlags: (FOF_ALLOWUNDO
+            | FOF_WANTNUKEWARNING
+            | FOF_NOCONFIRMATION
+            | FOF_SILENT
+            | FOF_NOERRORUI)
+            .0 as u16,
+        ..Default::default()
+    };
+    let result = unsafe { SHFileOperationW(&mut op) };
+    if result != 0 {
+        return Err(std::io::Error::other(format!(
+            "SHFileOperation failed with code {result:#x}"
+        )));
+    }
+    if op.fAnyOperationsAborted.as_bool() {
+        return Err(std::io::Error::other("delete was cancelled"));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::recycle_file;
+
+    #[test]
+    #[ignore = "puts a file in the real Recycle Bin"]
+    fn recycle_file_removes_file_from_its_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("recycle-me.txt");
+        std::fs::write(&file, b"x").unwrap();
+        recycle_file(&file).unwrap();
+        assert!(!file.exists());
+    }
+
+    #[test]
+    fn recycle_file_reports_missing_file() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(recycle_file(&dir.path().join("missing.txt")).is_err());
     }
 }

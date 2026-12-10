@@ -29,33 +29,38 @@ pub fn handle_key(state: &mut AppState, hwnd: HWND, vk: VIRTUAL_KEY) {
         return;
     }
 
-    // Ctrl+Shift+> : lossless CW rotation
+    // Ctrl+Shift+> : save CW rotation (lossless for JPEGs with an EXIF orientation tag)
     if vk == VK_OEM_PERIOD && ctrl_pressed() && shift_pressed() {
         if let Some(file) = state.filelist.current() {
             let path = file.path.clone();
-            let transform = crate::jpeg_rotate::RotateDirection::Clockwise90.to_wic_transform();
-            match state.image_loader.save_rotated(&path, transform) {
-                Ok(()) => {
+            let direction = crate::jpeg_rotate::RotateDirection::Clockwise90;
+            match state.image_loader.save_rotated(&path, direction) {
+                Ok(method) => {
+                    if method == crate::jpeg_rotate::RotateMethod::Reencoded {
+                        eprintln!("Rotated by re-encoding {}", path.display());
+                    }
                     state.load_current_image();
                     window::invalidate(hwnd);
                 }
-                Err(e) => eprintln!("Lossless rotate failed: {e}"),
+                Err(e) => eprintln!("Rotate failed: {e}"),
             }
         }
         return;
     }
-    // Ctrl+Shift+< : lossless CCW rotation
+    // Ctrl+Shift+< : save CCW rotation
     if vk == VK_OEM_COMMA && ctrl_pressed() && shift_pressed() {
         if let Some(file) = state.filelist.current() {
             let path = file.path.clone();
-            let transform =
-                crate::jpeg_rotate::RotateDirection::CounterClockwise90.to_wic_transform();
-            match state.image_loader.save_rotated(&path, transform) {
-                Ok(()) => {
+            let direction = crate::jpeg_rotate::RotateDirection::CounterClockwise90;
+            match state.image_loader.save_rotated(&path, direction) {
+                Ok(method) => {
+                    if method == crate::jpeg_rotate::RotateMethod::Reencoded {
+                        eprintln!("Rotated by re-encoding {}", path.display());
+                    }
                     state.load_current_image();
                     window::invalidate(hwnd);
                 }
-                Err(e) => eprintln!("Lossless rotate failed: {e}"),
+                Err(e) => eprintln!("Rotate failed: {e}"),
             }
         }
         return;
@@ -412,7 +417,9 @@ fn handle_thumbnail_key(state: &mut AppState, hwnd: HWND, vk: VIRTUAL_KEY) {
     }
     let vw = (rect.right - rect.left) as f32;
 
-    let thumb_view = state.thumbnail_view.as_mut().unwrap();
+    let Some(thumb_view) = state.thumbnail_view.as_mut() else {
+        return;
+    };
     let cols = thumb_view.cols_for(vw);
 
     match vk {

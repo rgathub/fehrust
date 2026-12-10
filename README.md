@@ -128,8 +128,8 @@ fehrust -F -D 10 'C:\Photos'
 | `<` (`,`) | Rotate counter-clockwise 90° |
 | `\` | Flip horizontal |
 | `/` | Flip vertical |
-| `Ctrl+Shift+>` | Lossless rotate CW (saves to disk) |
-| `Ctrl+Shift+<` | Lossless rotate CCW (saves to disk) |
+| `Ctrl+Shift+>` | Rotate CW and save (lossless for JPEGs with EXIF orientation) |
+| `Ctrl+Shift+<` | Rotate CCW and save (lossless for JPEGs with EXIF orientation) |
 
 ### Display
 
@@ -155,7 +155,7 @@ fehrust -F -D 10 'C:\Photos'
 | `s` | Save a copy of the current image |
 | `w` | Set current image as desktop wallpaper |
 | `Del` | Remove image from list (not from disk) |
-| `e` | Delete current image from disk |
+| `e` | Move current image to the Recycle Bin |
 | `m` | Move current image to the `--move` directory |
 | `Enter` | Execute default action (`--action`) |
 | `1`–`9` | Execute custom action (`--action1` through `--action9`) |
@@ -281,7 +281,7 @@ src/
 ├── actions.rs        Custom shell command execution
 ├── filewatcher.rs    Directory change notification (Win32)
 ├── http.rs           HTTP/HTTPS image fetching with temp-file caching
-├── jpeg_rotate.rs    Lossless rotation via WIC transforms
+├── jpeg_rotate.rs    Rotate-and-save (EXIF orientation or WIC re-encode)
 ├── slideshow.rs      Slideshow timer logic
 └── config.rs         CLI options (clap), enums, geometry parsing
 ```
