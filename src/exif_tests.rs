@@ -45,6 +45,7 @@ fn orientation_unknown() {
     assert_eq!(exif_orientation_to_rotation(99), (0.0, false, false));
 }
 
+#[allow(clippy::too_many_arguments)]
 fn make_exif_info(
     camera_make: Option<&str>,
     camera_model: Option<&str>,

@@ -133,12 +133,11 @@ fn evict_cache(cache_dir: &std::path::Path) {
 
 /// Convert a URL to a safe local filename, preserving the extension.
 fn url_to_filename(url: &str) -> String {
-    use std::collections::hash_map::DefaultHasher;
-    use std::hash::{Hash, Hasher};
-
-    let mut hasher = DefaultHasher::new();
-    url.hash(&mut hasher);
-    let hash = hasher.finish();
+    // FNV-1a: stable across Rust versions, unlike DefaultHasher, so cached
+    // files keep their names after a toolchain upgrade.
+    let hash = url.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
+    });
 
     // Try to extract file extension from the URL
     let ext = url
@@ -186,6 +185,14 @@ mod tests {
         let a = url_to_filename("http://example.com/photo.jpg");
         let b = url_to_filename("http://example.com/photo.jpg");
         assert_eq!(a, b);
+    }
+
+    #[test]
+    fn url_to_filename_is_stable_across_builds() {
+        assert_eq!(
+            url_to_filename("http://example.com/photo.jpg"),
+            "a6947db175ca3302.jpg"
+        );
     }
 
     #[test]

@@ -44,23 +44,30 @@ fn slideshow_timer_ms(delay: Option<f64>) -> Option<u32> {
     (ms > 0).then_some(ms)
 }
 
+/// Move a file without ever replacing an existing target.
+/// MOVEFILE_COPY_ALLOWED handles moves across volumes; omitting
+/// MOVEFILE_REPLACE_EXISTING makes the call fail if `target` exists.
 fn move_file(path: &Path, target: &Path) -> io::Result<()> {
-    match std::fs::rename(path, target) {
-        Ok(()) => Ok(()),
-        Err(error) if error.raw_os_error() == Some(17) => {
-            if target.exists() {
-                return Err(error);
-            }
+    use std::os::windows::ffi::OsStrExt;
+    use windows::Win32::Storage::FileSystem::{MOVEFILE_COPY_ALLOWED, MoveFileExW};
+    use windows::core::PCWSTR;
 
-            std::fs::copy(path, target)?;
-            if let Err(remove_error) = std::fs::remove_file(path) {
-                let _ = std::fs::remove_file(target);
-                return Err(remove_error);
-            }
-            Ok(())
-        }
-        Err(error) => Err(error),
+    let wide = |p: &Path| -> Vec<u16> {
+        p.as_os_str()
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect()
+    };
+    let from = wide(path);
+    let to = wide(target);
+    unsafe {
+        MoveFileExW(
+            PCWSTR(from.as_ptr()),
+            PCWSTR(to.as_ptr()),
+            MOVEFILE_COPY_ALLOWED,
+        )
     }
+    .map_err(|e| io::Error::from_raw_os_error(e.code().0 & 0xFFFF))
 }
 
 pub struct AppState {
@@ -233,27 +240,6 @@ impl AppState {
             window_width: DEFAULT_WIDTH,
             window_height: DEFAULT_HEIGHT,
         })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::slideshow_timer_ms;
-
-    #[test]
-    fn slideshow_timer_ms_requires_a_delay() {
-        assert_eq!(slideshow_timer_ms(None), None);
-    }
-
-    #[test]
-    fn slideshow_timer_ms_converts_seconds_to_milliseconds() {
-        assert_eq!(slideshow_timer_ms(Some(2.5)), Some(2500));
-    }
-
-    #[test]
-    fn slideshow_timer_ms_ignores_non_positive_delays() {
-        assert_eq!(slideshow_timer_ms(Some(0.0)), None);
-        assert_eq!(slideshow_timer_ms(Some(-1.0)), None);
     }
 }
 
@@ -482,4 +468,46 @@ pub fn run_multiwindow(options: Options) -> windows::core::Result<()> {
     window::run_message_loop();
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{move_file, slideshow_timer_ms};
+
+    #[test]
+    fn move_file_never_overwrites_existing_target() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("a.jpg");
+        let dst_dir = dir.path().join("dest");
+        std::fs::create_dir(&dst_dir).unwrap();
+        let dst = dst_dir.join("a.jpg");
+        std::fs::write(&src, b"new").unwrap();
+        std::fs::write(&dst, b"old").unwrap();
+
+        let err = move_file(&src, &dst).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read(&dst).unwrap(), b"old");
+        assert!(src.exists());
+
+        std::fs::remove_file(&dst).unwrap();
+        move_file(&src, &dst).unwrap();
+        assert_eq!(std::fs::read(&dst).unwrap(), b"new");
+        assert!(!src.exists());
+    }
+
+    #[test]
+    fn slideshow_timer_ms_requires_a_delay() {
+        assert_eq!(slideshow_timer_ms(None), None);
+    }
+
+    #[test]
+    fn slideshow_timer_ms_converts_seconds_to_milliseconds() {
+        assert_eq!(slideshow_timer_ms(Some(2.5)), Some(2500));
+    }
+
+    #[test]
+    fn slideshow_timer_ms_ignores_non_positive_delays() {
+        assert_eq!(slideshow_timer_ms(Some(0.0)), None);
+        assert_eq!(slideshow_timer_ms(Some(-1.0)), None);
+    }
 }
