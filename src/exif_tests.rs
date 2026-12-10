@@ -22,7 +22,7 @@ fn orientation_4() {
 
 #[test]
 fn orientation_5() {
-    assert_eq!(exif_orientation_to_rotation(5), (90.0, true, false));
+    assert_eq!(exif_orientation_to_rotation(5), (270.0, true, false));
 }
 
 #[test]
@@ -32,7 +32,7 @@ fn orientation_6() {
 
 #[test]
 fn orientation_7() {
-    assert_eq!(exif_orientation_to_rotation(7), (270.0, true, false));
+    assert_eq!(exif_orientation_to_rotation(7), (90.0, true, false));
 }
 
 #[test]

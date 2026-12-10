@@ -45,13 +45,18 @@ fn slideshow_timer_ms(delay: Option<f64>) -> Option<u32> {
 }
 
 /// Move a file without ever replacing an existing target.
-/// MOVEFILE_COPY_ALLOWED handles moves across volumes; omitting
-/// MOVEFILE_REPLACE_EXISTING makes the call fail if `target` exists.
+///
+/// Same-volume moves are a single MoveFileExW without
+/// MOVEFILE_REPLACE_EXISTING. Cross-volume moves copy with
+/// COPY_FILE_FAIL_IF_EXISTS, then delete the source; if that delete fails the
+/// copy is removed, so a reported success always means the source is gone.
 fn move_file(path: &Path, target: &Path) -> io::Result<()> {
     use std::os::windows::ffi::OsStrExt;
-    use windows::Win32::Storage::FileSystem::{MOVEFILE_COPY_ALLOWED, MoveFileExW};
+    use windows::Win32::Storage::FileSystem::{CopyFileW, MOVE_FILE_FLAGS, MoveFileExW};
     use windows::core::PCWSTR;
 
+    const ERROR_NOT_SAME_DEVICE: i32 = 17;
+    let to_io = |e: windows::core::Error| io::Error::from_raw_os_error(e.code().0 & 0xFFFF);
     let wide = |p: &Path| -> Vec<u16> {
         p.as_os_str()
             .encode_wide()
@@ -60,14 +65,27 @@ fn move_file(path: &Path, target: &Path) -> io::Result<()> {
     };
     let from = wide(path);
     let to = wide(target);
-    unsafe {
+
+    match unsafe {
         MoveFileExW(
             PCWSTR(from.as_ptr()),
             PCWSTR(to.as_ptr()),
-            MOVEFILE_COPY_ALLOWED,
+            MOVE_FILE_FLAGS(0),
         )
     }
-    .map_err(|e| io::Error::from_raw_os_error(e.code().0 & 0xFFFF))
+    .map_err(to_io)
+    {
+        Err(e) if e.raw_os_error() == Some(ERROR_NOT_SAME_DEVICE) => {
+            unsafe { CopyFileW(PCWSTR(from.as_ptr()), PCWSTR(to.as_ptr()), true) }
+                .map_err(to_io)?;
+            if let Err(remove_error) = std::fs::remove_file(path) {
+                let _ = std::fs::remove_file(target);
+                return Err(remove_error);
+            }
+            Ok(())
+        }
+        other => other,
+    }
 }
 
 pub struct AppState {

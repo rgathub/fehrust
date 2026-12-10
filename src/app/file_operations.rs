@@ -103,7 +103,8 @@ impl AppState {
 fn recycle_file(path: &Path) -> std::io::Result<()> {
     use std::os::windows::ffi::OsStrExt;
     use windows::Win32::UI::Shell::{
-        FO_DELETE, FOF_ALLOWUNDO, FOF_NO_UI, SHFILEOPSTRUCTW, SHFileOperationW,
+        FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT,
+        FOF_WANTNUKEWARNING, SHFILEOPSTRUCTW, SHFileOperationW,
     };
     use windows::core::PCWSTR;
 
@@ -113,7 +114,14 @@ fn recycle_file(path: &Path) -> std::io::Result<()> {
     let mut op = SHFILEOPSTRUCTW {
         wFunc: FO_DELETE,
         pFrom: PCWSTR(from.as_ptr()),
-        fFlags: (FOF_ALLOWUNDO | FOF_NO_UI).0 as u16,
+        // FOF_WANTNUKEWARNING asks before deleting permanently when the file
+        // cannot go to the Recycle Bin (e.g. on a network share).
+        fFlags: (FOF_ALLOWUNDO
+            | FOF_WANTNUKEWARNING
+            | FOF_NOCONFIRMATION
+            | FOF_SILENT
+            | FOF_NOERRORUI)
+            .0 as u16,
         ..Default::default()
     };
     let result = unsafe { SHFileOperationW(&mut op) };

@@ -112,9 +112,9 @@ pub fn exif_orientation_to_rotation(orientation: u16) -> (f64, bool, bool) {
         2 => (0.0, true, false),    // Flipped horizontally
         3 => (180.0, false, false), // Rotated 180°
         4 => (0.0, false, true),    // Flipped vertically
-        5 => (90.0, true, false),   // Transposed (flip H + rotate 90 CW)
+        5 => (270.0, true, false),  // Transposed (flip H, then rotate 270 CW)
         6 => (90.0, false, false),  // Rotated 90° CW
-        7 => (270.0, true, false),  // Transversed (flip H + rotate 270 CW)
+        7 => (90.0, true, false),   // Transversed (flip H, then rotate 90 CW)
         8 => (270.0, false, false), // Rotated 270° CW
         _ => (0.0, false, false),
     }

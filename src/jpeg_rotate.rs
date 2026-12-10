@@ -81,6 +81,35 @@ impl Drop for TempFile {
     }
 }
 
+/// Create a uniquely named, empty sibling temp file with exclusive creation,
+/// and only then arm the cleanup guard, so a failure never deletes a file
+/// this call did not create.
+fn reserve_temp_file(path: &Path) -> Result<(PathBuf, TempFile)> {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    for attempt in 0..16u32 {
+        let candidate = path.with_file_name(format!(
+            ".{name}.{}.{nanos}.{attempt}.fehrust_tmp",
+            std::process::id()
+        ));
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&candidate)
+        {
+            Ok(_) => return Ok((candidate.clone(), TempFile(Some(candidate)))),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => {
+                return Err(Error::new(E_FAIL, format!("Cannot create temp file: {e}")));
+            }
+        }
+    }
+    Err(Error::new(E_FAIL, "Cannot find a free temp file name"))
+}
+
 impl ImageLoader {
     /// Save a rotated image.
     ///
@@ -129,11 +158,7 @@ impl ImageLoader {
     }
 
     fn reencode_rotated(&self, path: &Path, transform: WICBitmapTransformOptions) -> Result<()> {
-        let tmp_path = path.with_file_name(format!(
-            ".{}.fehrust_tmp",
-            path.file_name().unwrap_or_default().to_string_lossy()
-        ));
-        let mut tmp_guard = TempFile(Some(tmp_path.clone()));
+        let (tmp_path, mut tmp_guard) = reserve_temp_file(path)?;
 
         // Every WIC object referencing the source file lives in this scope,
         // so the file handle is closed before the rename below.
@@ -188,6 +213,67 @@ impl ImageLoader {
 #[cfg(test)]
 mod tests {
     use super::RotateDirection::*;
+    use super::reserve_temp_file;
+    use crate::exif::exif_orientation_to_rotation;
+
+    type M = [[i32; 2]; 2];
+
+    fn mul(a: M, b: M) -> M {
+        let mut r = [[0; 2]; 2];
+        for i in 0..2 {
+            for j in 0..2 {
+                r[i][j] = a[i][0] * b[0][j] + a[i][1] * b[1][j];
+            }
+        }
+        r
+    }
+
+    /// Clockwise rotation in screen (y-down) coordinates.
+    fn rot_cw(degrees: f64) -> M {
+        match degrees as i32 {
+            0 => [[1, 0], [0, 1]],
+            90 => [[0, -1], [1, 0]],
+            180 => [[-1, 0], [0, -1]],
+            270 => [[0, 1], [-1, 0]],
+            d => panic!("unexpected angle {d}"),
+        }
+    }
+
+    /// The transform the renderer applies for an orientation:
+    /// flip first, then rotate.
+    fn display(orientation: u16) -> M {
+        let (deg, fh, fv) = exif_orientation_to_rotation(orientation);
+        let flip = [[if fh { -1 } else { 1 }, 0], [0, if fv { -1 } else { 1 }]];
+        mul(rot_cw(deg), flip)
+    }
+
+    #[test]
+    fn rotating_turns_the_displayed_image_the_expected_way() {
+        for start in 1..=8u16 {
+            assert_eq!(
+                display(Clockwise90.apply_to_orientation(start)),
+                mul(rot_cw(90.0), display(start)),
+                "clockwise from {start}"
+            );
+            assert_eq!(
+                display(CounterClockwise90.apply_to_orientation(start)),
+                mul(rot_cw(270.0), display(start)),
+                "counter-clockwise from {start}"
+            );
+        }
+    }
+
+    #[test]
+    fn reserve_temp_file_never_reuses_an_existing_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let image = dir.path().join("a.jpg");
+        let (first, guard) = reserve_temp_file(&image).unwrap();
+        let (second, _guard2) = reserve_temp_file(&image).unwrap();
+        assert_ne!(first, second);
+        drop(guard);
+        assert!(!first.exists());
+        assert!(second.exists());
+    }
 
     #[test]
     fn four_clockwise_turns_are_identity() {
