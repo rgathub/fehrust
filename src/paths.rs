@@ -1,7 +1,8 @@
 //! Path conversions for Win32 calls that `std::fs` would otherwise handle.
 
+use std::ffi::OsString;
 use std::io;
-use std::os::windows::ffi::OsStrExt;
+use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 
 /// NUL-terminated UTF-16 for a `PCWSTR` argument.
@@ -23,18 +24,40 @@ pub fn verbatim(path: &Path) -> io::Result<PathBuf> {
 }
 
 /// An absolute path without the `\\?\` prefix, which shell APIs reject.
+///
+/// Fails if the path would name a different file without the prefix: Windows
+/// normalizes ordinary paths, for example dropping trailing dots and spaces.
 pub fn for_shell(path: &Path) -> io::Result<PathBuf> {
     let absolute = std::path::absolute(path)?;
-    let Some(text) = absolute.to_str() else {
+    // Work in UTF-16, as file names may not be valid Unicode.
+    let units: Vec<u16> = absolute.as_os_str().encode_wide().collect();
+    let strip = |prefix: &str| {
+        let prefix: Vec<u16> = prefix.encode_utf16().collect();
+        units.strip_prefix(prefix.as_slice())
+    };
+    let plain = if let Some(share) = strip(r"\\?\UNC\") {
+        let mut plain: Vec<u16> = r"\\".encode_utf16().collect();
+        plain.extend_from_slice(share);
+        plain
+    } else if let Some(rest) = strip(r"\\?\")
+        && rest.get(1) == Some(&u16::from(b':'))
+    {
+        rest.to_vec()
+    } else {
         return Ok(absolute);
     };
-    if let Some(share) = text.strip_prefix(r"\\?\UNC\") {
-        return Ok(PathBuf::from(format!(r"\\{share}")));
+
+    let ends_badly = plain
+        .split(|unit| *unit == u16::from(b'\\'))
+        .any(|part| matches!(part.last(), Some(&unit) if unit == u16::from(b'.') || unit == u16::from(b' ')));
+    let plain = PathBuf::from(OsString::from_wide(&plain));
+    if ends_badly || std::path::absolute(&plain)?.as_os_str() != plain.as_os_str() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "path can only be used with its \\\\?\\ prefix",
+        ));
     }
-    match text.strip_prefix(r"\\?\") {
-        Some(rest) if rest.as_bytes().get(1) == Some(&b':') => Ok(PathBuf::from(rest)),
-        _ => Ok(absolute),
-    }
+    Ok(plain)
 }
 
 #[cfg(test)]
@@ -50,6 +73,29 @@ mod tests {
         ] {
             assert_eq!(for_shell(Path::new(input)).unwrap(), Path::new(expected));
         }
+    }
+
+    #[test]
+    fn for_shell_rejects_paths_that_would_name_another_file() {
+        for input in [
+            r"\\?\C:\pics\a.jpg.",
+            r"\\?\C:\pics\a.jpg ",
+            r"\\?\C:\pics.\a.jpg",
+            r"\\?\C:\pics \a.jpg",
+            r"\\?\UNC\host\share\a.jpg.",
+        ] {
+            assert!(for_shell(Path::new(input)).is_err(), "{input}");
+        }
+    }
+
+    #[test]
+    fn for_shell_handles_names_that_are_not_valid_unicode() {
+        let name = |prefix: &str| {
+            let mut units: Vec<u16> = prefix.encode_utf16().collect();
+            units.push(0xd800);
+            PathBuf::from(OsString::from_wide(&units))
+        };
+        assert_eq!(for_shell(&name(r"\\?\C:\a")).unwrap(), name(r"C:\a"));
     }
 
     #[test]

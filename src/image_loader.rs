@@ -63,22 +63,29 @@ fn metadata_bytes(reader: &IWICMetadataQueryReader, query: PCWSTR) -> Option<Vec
 
 /// How many times a GIF plays, or `None` to loop forever.
 fn gif_plays(reader: &IWICMetadataQueryReader) -> Option<u32> {
-    let Some(application) = metadata_bytes(reader, w!("/appext/Application")) else {
-        // No loop extension means the animation plays once.
-        return Some(1);
-    };
-    if application != b"NETSCAPE2.0" && application != b"ANIMEXTS1.0" {
-        // Some other extension came first and may hide the loop count.
-        return None;
+    // Other extensions, such as XMP, may come before the loop count.
+    for index in 0.. {
+        let query = |item| HSTRING::from(format!("/[{index}]appext/{item}"));
+        let application = query("Application");
+        let Some(application) = metadata_bytes(reader, PCWSTR(application.as_ptr())) else {
+            break;
+        };
+        if application != b"NETSCAPE2.0" && application != b"ANIMEXTS1.0" {
+            continue;
+        }
+        // Data is [block size, 1, count low, count high, ...].
+        let data = query("Data");
+        if let Some([_, 1, low, high, ..]) =
+            metadata_bytes(reader, PCWSTR(data.as_ptr())).as_deref()
+        {
+            return match u16::from_le_bytes([*low, *high]) {
+                0 => None,
+                repeats => Some(u32::from(repeats) + 1),
+            };
+        }
     }
-    // Data is [block size, 1, count low, count high, ...].
-    match metadata_bytes(reader, w!("/appext/Data")).as_deref() {
-        Some([_, 1, low, high, ..]) => match u16::from_le_bytes([*low, *high]) {
-            0 => None,
-            repeats => Some(u32::from(repeats) + 1),
-        },
-        _ => None,
-    }
+    // Without a loop count the animation plays once.
+    Some(1)
 }
 
 struct ComGuard;
@@ -468,6 +475,20 @@ mod tests {
         };
         assert_eq!(plays(Some(0)), None);
         assert_eq!(plays(Some(2)), Some(3));
+        assert_eq!(plays(None), Some(1));
+    }
+
+    #[test]
+    fn gif_loop_count_is_found_after_other_extensions() {
+        let plays = |count| {
+            let mut data = animated_gif(count);
+            // Insert an XMP extension straight after the 6-byte colour table.
+            let xmp = b"\x21\xff\x0bXMP DataXMP\x03abc\x00";
+            data.splice(19..19, xmp.iter().copied());
+            decode_bytes(&data, false).unwrap().animation.unwrap().plays
+        };
+        assert_eq!(plays(Some(2)), Some(3));
+        assert_eq!(plays(Some(0)), None);
         assert_eq!(plays(None), Some(1));
     }
 
