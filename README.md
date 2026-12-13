@@ -6,6 +6,7 @@ A fast, keyboard-driven image viewer for **Windows**, inspired by [feh](https://
 
 - **Hardware-accelerated rendering** via Direct2D
 - **Broad format support** via Windows Imaging Component (WIC) — JPEG, PNG, BMP, GIF, TIFF, WebP, HEIF, AVIF, ICO, SVG, JXL, RAW, and camera formats such as CR2, NEF, ARW, and DNG
+- **Animated GIF playback** with per-frame timing and loop counts
 - **Keyboard-driven** with configurable keybindings
 - **Multiple view modes** — single image, slideshow, thumbnails, index/contact sheet, multi-window, list
 - **EXIF metadata** display and auto-rotation
@@ -264,6 +265,7 @@ name), `%u` (1-based index), `%l` (total count), and `%%` (literal percent).
 ```
 src/
 ├── main.rs           Entry point, CLI parsing, mode dispatch
+├── animation.rs      GIF frame compositing and playback timing
 ├── app.rs            Application state, message loop orchestrator
 ├── window.rs         Win32 window creation, WndProc, fullscreen, DPI
 ├── renderer.rs       Direct2D rendering pipeline, text overlays

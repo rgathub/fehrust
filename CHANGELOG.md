@@ -2,8 +2,13 @@
 
 ## [Unreleased]
 
+### Added
+
+- Animated GIFs now play, honouring frame delays, transparency, disposal, and loop counts. Animations over 512 MB decoded are shown as a still image.
+
 ### Fixed
 
+- Fixed a crash on exit after an image had been displayed.
 - Fixed wallpaper Fill and Span modes writing invalid registry values.
 - `--move` no longer overwrites a file of the same name in the destination.
 - Rotate-and-save now releases the source file before replacing it and cleans up its temp file on failure.

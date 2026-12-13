@@ -1,4 +1,5 @@
 mod actions;
+mod animation;
 mod app;
 mod config;
 mod exif;

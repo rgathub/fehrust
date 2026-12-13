@@ -22,7 +22,8 @@ use std::sync::{
 };
 use std::thread;
 
-const SLIDESHOW_TIMER_ID: usize = 1;
+pub const SLIDESHOW_TIMER_ID: usize = 1;
+pub const ANIMATION_TIMER_ID: usize = 2;
 const DEFAULT_WIDTH: u32 = 800;
 const DEFAULT_HEIGHT: u32 = 600;
 pub const WM_REMOTE_IMAGE: u32 = WM_USER + 2;
@@ -31,6 +32,7 @@ pub const WM_FILE_DISCOVERED: u32 = WM_USER + 4;
 
 type ImageLoadMessage = (u64, PathBuf, Result<DecodedImage, String>);
 
+mod animation;
 mod file_operations;
 mod loading;
 mod modes;
@@ -91,10 +93,11 @@ fn move_file(path: &Path, target: &Path) -> io::Result<()> {
 pub struct AppState {
     pub options: Options,
     pub filelist: FileList,
-    pub image_loader: ImageLoader,
     pub renderer: Renderer,
     pub metrics: crate::metrics::PerformanceMetrics,
     pub current_image: Option<LoadedImage>,
+    /// Playback state when the current image is an animated GIF
+    animation: Option<crate::animation::Player>,
     pub current_exif: Option<exif::ExifInfo>,
     pub hwnd: HWND,
 
@@ -140,6 +143,10 @@ pub struct AppState {
     pub(crate) worker_handles: Vec<thread::JoinHandle<()>>,
     window_width: u32,
     window_height: u32,
+
+    // Must stay last: fields drop in declaration order, and dropping the
+    // loader uninitializes COM, which has to outlive every WIC object above.
+    pub image_loader: ImageLoader,
 }
 
 impl AppState {
@@ -225,6 +232,7 @@ impl AppState {
             renderer,
             metrics,
             current_image: None,
+            animation: None,
             current_exif: None,
             hwnd: HWND::default(),
             zoom: 1.0,
@@ -415,6 +423,7 @@ pub fn run_multiwindow(options: Options) -> windows::core::Result<()> {
             metrics: state_metrics,
             image_loader,
             current_image: None,
+            animation: None,
             current_exif: None,
             hwnd,
             zoom: 1.0,
