@@ -53,20 +53,15 @@ fn slideshow_timer_ms(delay: Option<f64>) -> Option<u32> {
 /// COPY_FILE_FAIL_IF_EXISTS, then delete the source; if that delete fails the
 /// copy is removed, so a reported success always means the source is gone.
 fn move_file(path: &Path, target: &Path) -> io::Result<()> {
-    use std::os::windows::ffi::OsStrExt;
     use windows::Win32::Storage::FileSystem::{CopyFileW, MOVE_FILE_FLAGS, MoveFileExW};
     use windows::core::PCWSTR;
 
     const ERROR_NOT_SAME_DEVICE: i32 = 17;
     let to_io = |e: windows::core::Error| io::Error::from_raw_os_error(e.code().0 & 0xFFFF);
-    let wide = |p: &Path| -> Vec<u16> {
-        p.as_os_str()
-            .encode_wide()
-            .chain(std::iter::once(0))
-            .collect()
-    };
-    let from = wide(path);
-    let to = wide(target);
+    let path = crate::paths::verbatim(path)?;
+    let target = crate::paths::verbatim(target)?;
+    let from = crate::paths::wide(&path);
+    let to = crate::paths::wide(&target);
 
     match unsafe {
         MoveFileExW(
@@ -80,7 +75,7 @@ fn move_file(path: &Path, target: &Path) -> io::Result<()> {
         Err(e) if e.raw_os_error() == Some(ERROR_NOT_SAME_DEVICE) => {
             unsafe { CopyFileW(PCWSTR(from.as_ptr()), PCWSTR(to.as_ptr()), true) }
                 .map_err(to_io)?;
-            if let Err(remove_error) = std::fs::remove_file(path) {
+            if let Err(remove_error) = std::fs::remove_file(&path) {
                 let _ = std::fs::remove_file(target);
                 return Err(remove_error);
             }
@@ -520,6 +515,18 @@ mod tests {
         move_file(&src, &dst).unwrap();
         assert_eq!(std::fs::read(&dst).unwrap(), b"new");
         assert!(!src.exists());
+    }
+
+    #[test]
+    fn move_file_handles_paths_over_260_characters() {
+        let dir = tempfile::tempdir().unwrap();
+        let deep = dir.path().join("d".repeat(150)).join("e".repeat(150));
+        std::fs::create_dir_all(&deep).unwrap();
+        let src = deep.join("a.jpg");
+        let dst = deep.join("b.jpg");
+        std::fs::write(&src, b"x").unwrap();
+        move_file(&src, &dst).unwrap();
+        assert!(dst.exists() && !src.exists());
     }
 
     #[test]

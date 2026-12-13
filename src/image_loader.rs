@@ -381,61 +381,6 @@ impl ImageLoader {
         }
     }
 
-    /// Save image to a file using WIC encoder
-    pub fn save(&self, image: &LoadedImage, path: &Path) -> Result<()> {
-        unsafe {
-            let ext = path
-                .extension()
-                .and_then(|e| e.to_str())
-                .unwrap_or("png")
-                .to_lowercase();
-
-            let container_format = match ext.as_str() {
-                "jpg" | "jpeg" => &GUID_ContainerFormatJpeg,
-                "bmp" => &GUID_ContainerFormatBmp,
-                "gif" => &GUID_ContainerFormatGif,
-                "tiff" | "tif" => &GUID_ContainerFormatTiff,
-                _ => &GUID_ContainerFormatPng,
-            };
-
-            let stream: IWICStream = self.wic_factory.CreateStream()?;
-            let path_wide: Vec<u16> = path
-                .as_os_str()
-                .encode_wide()
-                .chain(std::iter::once(0))
-                .collect();
-            stream.InitializeFromFilename(
-                PCWSTR(path_wide.as_ptr()),
-                GENERIC_ACCESS_RIGHTS(0x40000000).0,
-            )?; // GENERIC_WRITE
-
-            let encoder: IWICBitmapEncoder = self
-                .wic_factory
-                .CreateEncoder(container_format, std::ptr::null())?;
-            encoder.Initialize(&stream, WICBitmapEncoderNoCache)?;
-
-            let mut frame: Option<IWICBitmapFrameEncode> = None;
-            encoder.CreateNewFrame(&mut frame, std::ptr::null_mut())?;
-            let frame = frame.ok_or_else(|| {
-                windows::core::Error::new(
-                    windows::Win32::Foundation::E_FAIL,
-                    "Failed to create encoder frame",
-                )
-            })?;
-            frame.Initialize(None)?;
-            frame.SetSize(image.width, image.height)?;
-
-            let mut pixel_format = GUID_WICPixelFormat32bppPBGRA;
-            frame.SetPixelFormat(&mut pixel_format)?;
-
-            frame.WriteSource(&image.wic_bitmap, std::ptr::null())?;
-            frame.Commit()?;
-            encoder.Commit()?;
-
-            Ok(())
-        }
-    }
-
     pub fn wic_factory(&self) -> &IWICImagingFactory2 {
         &self.wic_factory
     }
@@ -539,19 +484,5 @@ mod tests {
         assert!(loader.decode_pixels(missing, &|| false).is_err());
         assert!(loader.get_dimensions(missing).is_err());
         assert!(loader.load_thumbnail(missing, 64).is_err());
-    }
-
-    #[test]
-    fn save_uses_supported_output_containers() {
-        let loader = ImageLoader::new().unwrap();
-        let image = loader.load(fixture()).unwrap();
-        let temp = tempfile::tempdir().unwrap();
-
-        for extension in ["png", "jpg", "bmp", "gif", "tiff", "unknown"] {
-            let output = temp.path().join(format!("output.{extension}"));
-            loader.save(&image, &output).unwrap();
-            assert!(output.is_file());
-            assert!(std::fs::metadata(output).unwrap().len() > 0);
-        }
     }
 }

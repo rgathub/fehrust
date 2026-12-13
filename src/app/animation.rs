@@ -51,12 +51,13 @@ impl AppState {
             .and_then(|player| player.time_to_next(Instant::now()));
         match wait {
             // SetTimer replaces the running timer with the same ID and raises
-            // very short waits to its own minimum.
+            // very short waits to its own minimum. Round up so the timer never
+            // fires just before the frame is due.
             Some(wait) => unsafe {
                 SetTimer(
                     Some(self.hwnd),
                     ANIMATION_TIMER_ID,
-                    wait.as_millis() as u32,
+                    wait.as_micros().div_ceil(1000) as u32,
                     None,
                 );
             },

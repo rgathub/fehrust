@@ -19,7 +19,9 @@ pub enum WallpaperMode {
 
 /// Set the desktop wallpaper using SystemParametersInfoW (SPI_SETDESKWALLPAPER).
 pub fn set_wallpaper(path: &Path, mode: WallpaperMode) -> Result<()> {
-    let abs_path = std::fs::canonicalize(path)
+    let abs_path = path
+        .metadata()
+        .and_then(|_| crate::paths::for_shell(path))
         .map_err(|e| Error::new(E_FAIL, format!("Cannot resolve path: {e}")))?;
 
     // Set wallpaper style via registry

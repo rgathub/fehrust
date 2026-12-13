@@ -22,10 +22,12 @@ impl AppState {
         self.current_image = None;
         self.renderer.clear_bitmap();
 
-        match recycle_file(&path) {
+        match recycle_file(&path, hwnd) {
             Ok(()) => {
                 eprintln!("Moved to Recycle Bin: {}", path.display());
-                if !self.filelist.remove_current() {
+                // Windows may have shown a prompt, during which the slideshow
+                // can move on, so the deleted file may no longer be current.
+                if !self.filelist.remove_path(&path) {
                     unsafe {
                         let _ = DestroyWindow(hwnd);
                     }
@@ -40,6 +42,18 @@ impl AppState {
                 self.load_current_image();
                 window::invalidate(hwnd);
             }
+        }
+    }
+
+    /// Copy the current file next to itself as `<name>_copy.<ext>`.
+    pub fn save_copy(&self) {
+        let Some(path) = self.filelist.current().map(|file| &file.path) else {
+            return;
+        };
+        let target = copy_path(path);
+        match std::fs::copy(path, &target) {
+            Ok(_) => eprintln!("Saved: {}", target.display()),
+            Err(e) => eprintln!("Save failed: {e}"),
         }
     }
 
@@ -99,8 +113,19 @@ impl AppState {
     }
 }
 
-/// Send a file to the Recycle Bin so a delete can be undone.
-fn recycle_file(path: &Path) -> std::io::Result<()> {
+fn copy_path(path: &Path) -> PathBuf {
+    let mut name = path.file_stem().unwrap_or_default().to_os_string();
+    name.push("_copy");
+    if let Some(extension) = path.extension() {
+        name.push(".");
+        name.push(extension);
+    }
+    path.with_file_name(name)
+}
+
+/// Send a file to the Recycle Bin so a delete can be undone. `owner` is
+/// disabled while Windows shows a prompt.
+fn recycle_file(path: &Path, owner: HWND) -> std::io::Result<()> {
     use std::os::windows::ffi::OsStrExt;
     use windows::Win32::UI::Shell::{
         FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT,
@@ -108,10 +133,11 @@ fn recycle_file(path: &Path) -> std::io::Result<()> {
     };
     use windows::core::PCWSTR;
 
-    let absolute = std::path::absolute(path)?;
+    let absolute = crate::paths::for_shell(path)?;
     // pFrom is a list of paths ending in a double NUL.
     let from: Vec<u16> = absolute.as_os_str().encode_wide().chain([0, 0]).collect();
     let mut op = SHFILEOPSTRUCTW {
+        hwnd: owner,
         wFunc: FO_DELETE,
         pFrom: PCWSTR(from.as_ptr()),
         // FOF_WANTNUKEWARNING asks before deleting permanently when the file
@@ -138,7 +164,7 @@ fn recycle_file(path: &Path) -> std::io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::recycle_file;
+    use super::*;
 
     #[test]
     #[ignore = "puts a file in the real Recycle Bin"]
@@ -146,13 +172,20 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("recycle-me.txt");
         std::fs::write(&file, b"x").unwrap();
-        recycle_file(&file).unwrap();
+        recycle_file(&file, HWND::default()).unwrap();
         assert!(!file.exists());
+    }
+
+    #[test]
+    fn copy_path_keeps_the_extension() {
+        let copy = |path| copy_path(Path::new(path));
+        assert_eq!(copy("dir/anim.gif"), Path::new("dir/anim_copy.gif"));
+        assert_eq!(copy("dir/plain"), Path::new("dir/plain_copy"));
     }
 
     #[test]
     fn recycle_file_reports_missing_file() {
         let dir = tempfile::tempdir().unwrap();
-        assert!(recycle_file(&dir.path().join("missing.txt")).is_err());
+        assert!(recycle_file(&dir.path().join("missing.txt"), HWND::default()).is_err());
     }
 }

@@ -276,6 +276,7 @@ src/
 ├── menu.rs           Win32 context menu
 ├── thumbnail.rs      Thumbnail/index grid view
 ├── overlay.rs        Info overlay text construction
+├── paths.rs          Path conversions for Win32 calls
 ├── exif.rs           EXIF metadata reading (kamadak-exif)
 ├── format.rs         Format string (%f, %u, etc.) expansion
 ├── transforms.rs     Zoom/pan math helpers

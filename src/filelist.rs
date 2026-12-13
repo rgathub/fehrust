@@ -369,6 +369,21 @@ impl FileList {
         !self.files.is_empty()
     }
 
+    /// Remove the entry for `path`, keeping the current image selected when a
+    /// different one is removed. Returns false if the list is now empty.
+    pub fn remove_path(&mut self, path: &Path) -> bool {
+        if self.current().is_some_and(|file| file.path == path) {
+            return self.remove_current();
+        }
+        if let Some(index) = self.files.iter().position(|file| file.path == path) {
+            self.files.remove(index);
+            if index < self.current {
+                self.current -= 1;
+            }
+        }
+        !self.files.is_empty()
+    }
+
     /// Get a shared reference to the file list
     pub fn files(&self) -> &[FehFile] {
         &self.files
