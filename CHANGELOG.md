@@ -7,6 +7,7 @@
 - Fixed wallpaper Fill and Span modes writing invalid registry values.
 - `--move` no longer overwrites a file of the same name in the destination.
 - Rotate-and-save now releases the source file before replacing it and cleans up its temp file on failure.
+- Rotate-and-save refuses animated GIFs and other multi-frame files instead of discarding every frame but the first.
 
 ### Changed
 

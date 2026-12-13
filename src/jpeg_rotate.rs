@@ -170,6 +170,15 @@ impl ImageLoader {
                 GENERIC_ACCESS_RIGHTS(GENERIC_READ),
                 WICDecodeMetadataCacheOnDemand,
             )?;
+            // Only one frame is written back, so saving an animated GIF or a
+            // multi-page TIFF would discard the rest of the file.
+            let frame_count = decoder.GetFrameCount()?;
+            if frame_count > 1 {
+                return Err(Error::new(
+                    E_FAIL,
+                    format!("file has {frame_count} frames; saving would keep only the first"),
+                ));
+            }
             let frame = decoder.GetFrame(0)?;
 
             let rotator: IWICBitmapFlipRotator = self.wic_factory().CreateBitmapFlipRotator()?;
@@ -261,6 +270,43 @@ mod tests {
                 "counter-clockwise from {start}"
             );
         }
+    }
+
+    /// A 1x1 GIF with the given number of frames.
+    fn gif(frames: usize) -> Vec<u8> {
+        let mut data = b"GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff".to_vec();
+        for _ in 0..frames {
+            data.extend_from_slice(b"\x2c\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02\x44\x01\x00");
+        }
+        data.push(0x3b);
+        data
+    }
+
+    #[test]
+    fn save_rotated_leaves_multi_frame_files_untouched() {
+        let loader = crate::image_loader::ImageLoader::new().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("animated.gif");
+        let original = gif(2);
+        std::fs::write(&path, &original).unwrap();
+
+        let err = loader.save_rotated(&path, Clockwise90).unwrap_err();
+        assert!(err.message().contains("2 frames"), "{err}");
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+        // The temp file must be cleaned up too.
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn save_rotated_still_saves_single_frame_files() {
+        let loader = crate::image_loader::ImageLoader::new().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("still.gif");
+        std::fs::write(&path, gif(1)).unwrap();
+
+        loader.save_rotated(&path, Clockwise90).unwrap();
+        assert_eq!(loader.get_dimensions(&path).unwrap(), (1, 1));
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 
     #[test]
