@@ -57,6 +57,10 @@ jobs:
             exit 1
           fi
           # FFmpeg must not have been configured with GPL components.
+          if ! grep -q "^License: LGPL" "$out/ffmpeg-config.log"; then
+            echo "::error::FFmpeg configure output does not report an LGPL licence"
+            exit 1
+          fi
           if grep -q -- "--enable-gpl" "$out/ffmpeg-config.log"; then
             echo "::error::FFmpeg config shows --enable-gpl"
             exit 1

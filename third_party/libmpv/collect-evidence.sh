@@ -7,14 +7,25 @@ fail() { echo "collect-evidence: $*" >&2; exit 1; }
 cd /work/mpv-winbuild-cmake || fail "/work/mpv-winbuild-cmake not found (did build.sh run?)"
 mkdir -p /out
 
-mpvlog=$(find build64 -name meson-log.txt -path '*mpv*' 2>/dev/null | head -1)
-[ -n "$mpvlog" ] || fail "mpv meson-log.txt not found under build64"
-fflog=$(find build64 -name config.log -path '*ffmpeg*' 2>/dev/null | head -1)
-[ -n "$fflog" ] || fail "FFmpeg ffbuild/config.log not found under build64"
+# The build deletes each package's build directory after installing it, so
+# meson-log.txt and ffbuild/config.log are gone. ExternalProject keeps each
+# step's output in the package's stamp directory; use those.
+stamps=build64/packages
+mpvlog=$stamps/mpv-prefix/src/mpv-stamp/mpv-configure-out.log
+[ -s "$mpvlog" ] || fail "mpv configure log not found: $mpvlog"
+fflog=$stamps/ffmpeg-prefix/src/ffmpeg-stamp/ffmpeg-configure-out.log
+[ -s "$fflog" ] || fail "FFmpeg configure log not found: $fflog"
 
 grep -h -i -E "gpl|license" "$mpvlog" | head -50 > /out/mpv-license-config.txt
 [ -s /out/mpv-license-config.txt ] || fail "no gpl/license lines in $mpvlog"
-cp "$fflog" /out/ffmpeg-config.log
+# FFmpeg's configure output (ends with its "License:" line) plus the exact
+# configure command line, so --enable-gpl would be visible.
+{
+  cat "$fflog"
+  echo "---- configure command ----"
+  cat "$stamps/ffmpeg-prefix/src/ffmpeg-stamp/ffmpeg-configure-.cmake"
+} > /out/ffmpeg-config.log
+grep -q "^License: LGPL" /out/ffmpeg-config.log || fail "FFmpeg configure output does not report an LGPL licence"
 
 # Source tree of a package: a git checkout under src_packages or the build dir.
 srcdir() {
