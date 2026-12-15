@@ -16,6 +16,13 @@ packages also include the following third-party component.
   (no `--enable-gpl`), so the whole DLL is LGPL. It also contains other
   permissively or LGPL-licensed libraries pulled in by the build.
 
+### Versions
+
+The exact mpv and FFmpeg versions and git revisions in the shipped DLL are
+recorded as `mpv_version` and `ffmpeg_version` in `third_party/libmpv.lock`
+(see `versions.txt` attached to the libmpv release named there, which also
+lists the source revisions).
+
 ### How the DLL is built
 
 fehrust releases ship a DLL built by this project's own workflow
@@ -31,8 +38,9 @@ attached to the libmpv release it came from.
 ### Source code
 
 The corresponding source of mpv, FFmpeg and the other libraries is available
-from their upstream repositories, at the revisions fetched by the pinned
-`mpv-winbuild-cmake` commit:
+from their upstream repositories, at the revisions listed in `versions.txt` on
+the libmpv release (the revisions fetched by the pinned `mpv-winbuild-cmake`
+commit):
 
 - mpv: <https://github.com/mpv-player/mpv>
 - FFmpeg: <https://github.com/FFmpeg/FFmpeg>

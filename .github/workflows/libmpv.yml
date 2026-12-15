@@ -32,12 +32,17 @@ jobs:
             -v "$GITHUB_WORKSPACE/third_party/libmpv/build.sh:/build.sh:ro" \
             --user root libmpv-builder \
             bash -c 'chown builder /work && exec su builder -c "bash /build.sh"'
+          docker run --rm \
+            -v libmpv-work:/work \
+            -v "$RUNNER_TEMP/out:/out" \
+            -v "$GITHUB_WORKSPACE/third_party/libmpv/collect-evidence.sh:/collect-evidence.sh:ro" \
+            --user builder libmpv-builder bash /collect-evidence.sh
 
       - name: Verify licence evidence
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/out"
-          for f in libmpv-2.dll libmpv-2.dll.sha256 mpv-license-config.txt ffmpeg-config.log; do
+          for f in libmpv-2.dll libmpv-2.dll.sha256 mpv-license-config.txt ffmpeg-config.log versions.txt; do
             test -s "$out/$f" || { echo "::error::missing or empty $f"; exit 1; }
           done
           echo "--- mpv config evidence ---"
@@ -71,6 +76,7 @@ jobs:
             --title "libmpv $tag (LGPL build)" \
             --notes "LGPL libmpv-2.dll built by .github/workflows/libmpv.yml from third_party/libmpv at ${GITHUB_SHA}. SHA-256: $(cut -d' ' -f1 "$out/libmpv-2.dll.sha256")" \
             "$out/libmpv-2.dll" "$out/libmpv-2.dll.sha256" \
-            "$out/mpv-license-config.txt" "$out/ffmpeg-config.log"
+            "$out/mpv-license-config.txt" "$out/ffmpeg-config.log" "$out/versions.txt"
           echo "Release tag: $tag"
+          cat "$out/versions.txt" >> "$GITHUB_STEP_SUMMARY"
           echo "url=https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/libmpv-2.dll" >> "$GITHUB_STEP_SUMMARY"
