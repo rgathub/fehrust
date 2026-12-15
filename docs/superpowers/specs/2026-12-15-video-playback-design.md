@@ -123,6 +123,12 @@ The user picked A.
   verified by SHA-256.
 - Ship the LGPL licence text and a notice naming the libmpv/FFmpeg version
   and where its source is available (`THIRD_PARTY_NOTICES.md`).
+- `libmpv-2.dll` ships as a separate file next to `fehrust.exe` (not
+  embedded in the exe): one `[Files]` line in `installer/fehrust.iss` and one
+  `Copy-Item` in the zip step of `.github/workflows/release.yml`.
+- The installer registers "Open with" entries for the video extensions, and
+  the release workflow's install/uninstall validation checks those entries
+  and that `libmpv-2.dll` is installed.
 - README documents video support, the DLL, and the new keys.
 
 ## Testing
