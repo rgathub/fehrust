@@ -9,4 +9,6 @@ RUN printf '\n[multilib]\nInclude = /etc/pacman.d/mirrorlist\n' >> /etc/pacman.c
  && pacman -Scc --noconfirm
 RUN useradd -m builder && echo "builder ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/builder
 USER builder
+RUN git config --global user.email builder@localhost \
+ && git config --global user.name builder
 WORKDIR /work
