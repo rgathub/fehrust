@@ -1,9 +1,11 @@
 # Pinned libmpv-2.dll shipped with fehrust releases. Read by release.yml.
-# tag/url/sha256 are filled in after the first run of the "libmpv" workflow
+# tag/url/sha256 and licenses_url/licenses_sha256 (libmpv-licenses.zip) are filled in after the first run of the "libmpv" workflow
 # (.github/workflows/libmpv.yml); until then the release workflow fails.
 tag=PENDING_FIRST_BUILD
 url=PENDING_FIRST_BUILD
 sha256=PENDING_FIRST_BUILD
+licenses_url=PENDING_FIRST_BUILD
+licenses_sha256=PENDING_FIRST_BUILD
 mpv_version=PENDING_FIRST_BUILD
 ffmpeg_version=PENDING_FIRST_BUILD
 mpv_source=https://github.com/mpv-player/mpv (exact revision in versions.txt on the release)

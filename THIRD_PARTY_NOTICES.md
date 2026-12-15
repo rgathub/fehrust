@@ -9,12 +9,31 @@ packages also include the following third-party component.
   folder containing `fehrust.exe`; it is not linked into `fehrust.exe`.
 - libmpv is part of [mpv](https://mpv.io/) and is licensed under the
   **GNU Lesser General Public License, version 2.1 or later (LGPL-2.1+)**.
-  The licence text is at <https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html>.
+  The licence text is included as `licenses/LGPL-2.1.txt`.
 - It bundles [FFmpeg](https://ffmpeg.org/) libraries (libavcodec, libavformat,
   and others) under the **LGPL**. The DLL is built with mpv's GPL features
   disabled (`-Dgpl=false`) and FFmpeg configured without GPL components
-  (no `--enable-gpl`), so the whole DLL is LGPL. It also contains other
-  permissively or LGPL-licensed libraries pulled in by the build.
+  (no `--enable-gpl`), so the whole DLL is LGPL. FFmpeg is built with
+  `--enable-version3`, i.e. under the **LGPL version 3 or later**; its text is
+  included as `licenses/LGPL-3.0.txt`, together with `licenses/GPL-3.0.txt`,
+  whose terms LGPL-3.0 incorporates.
+- The DLL also statically contains other libraries pulled in by the build
+  (for example libass, FreeType, HarfBuzz, FriBidi, zlib and others), under
+  permissive or LGPL licences. FreeType is used under the FreeType License
+  (FTL): portions of this software are copyright © The FreeType Project
+  (www.freetype.org). All rights reserved.
+
+### Licence files
+
+Release packages contain a `licenses/` folder next to `libmpv-2.dll`:
+
+- `licenses/LGPL-2.1.txt`, `licenses/LGPL-3.0.txt`, `licenses/GPL-3.0.txt`:
+  the GNU licence texts (also in this repository's `licenses/` folder).
+- `licenses/<package>/`: the licence, copying and notice files of each
+  library bundled in the DLL (mpv, FFmpeg, libass, FreeType, ...), copied
+  from that library's source tree by `third_party/libmpv/collect-evidence.sh`
+  and published as `libmpv-licenses.zip` on the libmpv release named in
+  `third_party/libmpv.lock`.
 
 ### Versions
 

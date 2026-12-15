@@ -42,7 +42,7 @@ jobs:
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/out"
-          for f in libmpv-2.dll libmpv-2.dll.sha256 mpv-license-config.txt ffmpeg-config.log versions.txt; do
+          for f in libmpv-2.dll libmpv-2.dll.sha256 mpv-license-config.txt ffmpeg-config.log versions.txt libmpv-licenses.zip libmpv-licenses.zip.sha256; do
             test -s "$out/$f" || { echo "::error::missing or empty $f"; exit 1; }
           done
           echo "--- mpv config evidence ---"
@@ -62,6 +62,8 @@ jobs:
             exit 1
           fi
           grep -m1 -E "^configuration:|^# ./configure|--prefix" "$out/ffmpeg-config.log" || true
+          echo "--- bundled library licence files ---"
+          unzip -l "$out/libmpv-licenses.zip"
 
       - name: Create release
         env:
@@ -74,9 +76,12 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --prerelease --latest=false \
             --title "libmpv $tag (LGPL build)" \
-            --notes "LGPL libmpv-2.dll built by .github/workflows/libmpv.yml from third_party/libmpv at ${GITHUB_SHA}. SHA-256: $(cut -d' ' -f1 "$out/libmpv-2.dll.sha256")" \
+            --notes "LGPL libmpv-2.dll built by .github/workflows/libmpv.yml from third_party/libmpv at ${GITHUB_SHA}. SHA-256: $(cut -d' ' -f1 "$out/libmpv-2.dll.sha256"). Licence files of the bundled libraries: libmpv-licenses.zip (SHA-256 $(cat "$out/libmpv-licenses.zip.sha256"))." \
             "$out/libmpv-2.dll" "$out/libmpv-2.dll.sha256" \
+            "$out/libmpv-licenses.zip" "$out/libmpv-licenses.zip.sha256" \
             "$out/mpv-license-config.txt" "$out/ffmpeg-config.log" "$out/versions.txt"
           echo "Release tag: $tag"
           cat "$out/versions.txt" >> "$GITHUB_STEP_SUMMARY"
           echo "url=https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/libmpv-2.dll" >> "$GITHUB_STEP_SUMMARY"
+          echo "licenses_url=https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/libmpv-licenses.zip" >> "$GITHUB_STEP_SUMMARY"
+          echo "licenses_sha256=$(cat "$out/libmpv-licenses.zip.sha256")" >> "$GITHUB_STEP_SUMMARY"
