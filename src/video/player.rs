@@ -18,7 +18,7 @@ use super::ffi::{
     MPV_END_FILE_REASON_EOF, MPV_END_FILE_REASON_ERROR, MPV_EVENT_END_FILE, MPV_EVENT_NONE,
     MPV_EVENT_PROPERTY_CHANGE, MPV_EVENT_SHUTDOWN, MPV_EVENT_START_FILE, MPV_EVENT_VIDEO_RECONFIG,
     MPV_FORMAT_DOUBLE, MPV_FORMAT_FLAG, MPV_FORMAT_INT64, MpvLib, VideoError, mpv_event,
-    mpv_event_end_file, mpv_event_property, mpv_handle,
+    mpv_event_end_file, mpv_event_property, mpv_event_start_file, mpv_handle,
 };
 use super::view::VideoView;
 use crate::app::WM_MPV_WAKEUP;
@@ -46,8 +46,7 @@ pub struct VideoPlayer {
     handle: *mut mpv_handle,
     child: HWND,
     started: bool,
-    /// A file is loaded (or loading) and mpv may hold it open.
-    loaded: bool,
+    files: FileTracker,
     position: Option<f64>,
     duration: f64,
     lib: MpvLib,
@@ -125,10 +124,59 @@ fn map_event(ev: &mpv_event, error_text: &dyn Fn(c_int) -> String) -> Option<Vid
     }
 }
 
-/// True for the events after which mpv no longer holds the current file:
-/// END_FILE (any reason) is sent once the stream is closed.
-fn releases_file(event_id: c_int) -> bool {
-    matches!(event_id, MPV_EVENT_END_FILE | MPV_EVENT_SHUTDOWN)
+/// Start or end of a playlist entry, by mpv's `playlist_entry_id`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FileEvent {
+    Start(i64),
+    End(i64),
+}
+
+fn file_event(ev: &mpv_event) -> Option<FileEvent> {
+    if ev.data.is_null() {
+        return None;
+    }
+    match ev.event_id {
+        // SAFETY: START_FILE carries an mpv_event_start_file.
+        MPV_EVENT_START_FILE => Some(FileEvent::Start(unsafe {
+            (*(ev.data as *const mpv_event_start_file)).playlist_entry_id
+        })),
+        // SAFETY: END_FILE carries an mpv_event_end_file.
+        MPV_EVENT_END_FILE => Some(FileEvent::End(unsafe {
+            (*(ev.data as *const mpv_event_end_file)).playlist_entry_id
+        })),
+        _ => None,
+    }
+}
+
+/// Tracks whether mpv may hold a file open. END_FILE is sent once the stream
+/// is closed; only the END_FILE of the current entry releases it, so a stale
+/// END_FILE of a previous file is ignored.
+#[derive(Debug, Default)]
+struct FileTracker {
+    /// `loadfile` sent, START_FILE not yet seen.
+    pending: bool,
+    current: Option<i64>,
+}
+
+impl FileTracker {
+    fn on_loadfile(&mut self) {
+        self.pending = true;
+    }
+
+    fn apply(&mut self, event: FileEvent) {
+        match event {
+            FileEvent::Start(id) => {
+                self.pending = false;
+                self.current = Some(id);
+            }
+            FileEvent::End(id) if self.current == Some(id) => self.current = None,
+            FileEvent::End(_) => {}
+        }
+    }
+
+    fn holds_file(&self) -> bool {
+        self.pending || self.current.is_some()
+    }
 }
 
 impl VideoPlayer {
@@ -166,7 +214,7 @@ impl VideoPlayer {
             handle,
             child,
             started: false,
-            loaded: false,
+            files: FileTracker::default(),
             position: None,
             duration: 0.0,
             lib,
@@ -241,7 +289,7 @@ impl VideoPlayer {
     }
 
     pub fn play(&mut self, path: &Path) {
-        self.loaded = true;
+        self.files.on_loadfile();
         self.started = false;
         self.position = None;
         self.duration = 0.0;
@@ -262,27 +310,23 @@ impl VideoPlayer {
     /// file, so it can be deleted or moved. Events of the stopped file that
     /// arrive meanwhile are discarded. Returns whether the release was seen.
     pub fn stop_and_wait(&mut self, timeout: std::time::Duration) -> bool {
-        let was_loaded = self.loaded;
         self.stop();
         self.started = false;
         self.position = None;
         self.duration = 0.0;
-        if !was_loaded {
-            return true;
-        }
         let deadline = std::time::Instant::now() + timeout;
-        loop {
+        while self.files.holds_file() {
             let left = deadline.saturating_duration_since(std::time::Instant::now());
             if left.is_zero() {
                 return false;
             }
-            // SAFETY: valid handle; only the event id is read before the next call.
-            let id = unsafe { (*(self.lib.wait_event)(self.handle, left.as_secs_f64())).event_id };
-            if releases_file(id) {
-                self.loaded = false;
-                return true;
+            // SAFETY: valid handle; the event is read before the next call.
+            let ev = unsafe { *(self.lib.wait_event)(self.handle, left.as_secs_f64()) };
+            if let Some(file_event) = file_event(&ev) {
+                self.files.apply(file_event);
             }
         }
+        true
     }
 
     pub fn toggle_pause(&mut self) {
@@ -339,13 +383,18 @@ impl VideoPlayer {
             match ev.event_id {
                 MPV_EVENT_NONE | MPV_EVENT_SHUTDOWN => break,
                 MPV_EVENT_END_FILE => {
-                    self.loaded = false;
+                    if let Some(file_event) = file_event(&ev) {
+                        self.files.apply(file_event);
+                    }
                     let lib = &self.lib;
                     if let Some(e) = map_event(&ev, &|code| lib.error_text(code)) {
                         out.push(e);
                     }
                 }
                 MPV_EVENT_START_FILE => {
+                    if let Some(file_event) = file_event(&ev) {
+                        self.files.apply(file_event);
+                    }
                     self.started = false;
                     self.position = None;
                     self.duration = 0.0;
@@ -455,18 +504,65 @@ mod tests {
         assert_eq!(map_event(&end_file_event(&mut stop), &err_text), None);
     }
 
-    #[test]
-    fn only_end_file_and_shutdown_release_the_file() {
-        assert!(releases_file(MPV_EVENT_END_FILE));
-        assert!(releases_file(MPV_EVENT_SHUTDOWN));
-        for id in [
-            MPV_EVENT_NONE,
-            MPV_EVENT_START_FILE,
-            MPV_EVENT_VIDEO_RECONFIG,
-            MPV_EVENT_PROPERTY_CHANGE,
-        ] {
-            assert!(!releases_file(id), "{id}");
+    /// Feeds events to a tracker the way `stop_and_wait` does and returns
+    /// how many were consumed before the file counted as released.
+    fn consumed_until_released(t: &mut FileTracker, events: &[FileEvent]) -> Option<usize> {
+        if !t.holds_file() {
+            return Some(0);
         }
+        for (i, e) in events.iter().enumerate() {
+            t.apply(*e);
+            if !t.holds_file() {
+                return Some(i + 1);
+            }
+        }
+        None
+    }
+
+    #[test]
+    fn stale_end_file_of_previous_file_keeps_new_file_loaded() {
+        let mut t = FileTracker::default();
+        t.on_loadfile();
+        t.apply(FileEvent::Start(1));
+        t.on_loadfile(); // switch A -> B
+        t.apply(FileEvent::Start(2));
+        t.apply(FileEvent::End(1));
+        assert!(t.holds_file());
+    }
+
+    #[test]
+    fn end_of_previous_file_before_start_keeps_pending() {
+        let mut t = FileTracker::default();
+        t.on_loadfile();
+        t.apply(FileEvent::Start(1));
+        t.on_loadfile();
+        t.apply(FileEvent::End(1));
+        assert!(t.holds_file());
+    }
+
+    #[test]
+    fn wait_ignores_stale_end_file_and_returns_on_current() {
+        let mut t = FileTracker::default();
+        t.on_loadfile();
+        t.apply(FileEvent::Start(1));
+        t.on_loadfile();
+        let queued = [
+            FileEvent::End(1),
+            FileEvent::Start(2),
+            FileEvent::End(1),
+            FileEvent::End(2),
+        ];
+        assert_eq!(consumed_until_released(&mut t, &queued), Some(4));
+    }
+
+    #[test]
+    fn wait_returns_at_once_when_nothing_is_loaded() {
+        let mut t = FileTracker::default();
+        assert_eq!(consumed_until_released(&mut t, &[]), Some(0));
+        t.on_loadfile();
+        t.apply(FileEvent::Start(1));
+        t.apply(FileEvent::End(1)); // ended (EOF/error) earlier
+        assert_eq!(consumed_until_released(&mut t, &[]), Some(0));
     }
 
     #[test]
