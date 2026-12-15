@@ -308,6 +308,9 @@ impl AppState {
         if min.is_none() && max.is_none() {
             return true;
         }
+        if crate::filelist::is_video_file(&file.path) {
+            return false;
+        }
         match self.image_loader.get_dimensions(&file.path) {
             Ok((width, height)) => {
                 min.is_none_or(|(min_w, min_h)| width >= min_w && height >= min_h)

@@ -326,6 +326,9 @@ fn run_filter_mode(options: &Options) -> windows::core::Result<()> {
     let filelist = build_filelist(options);
 
     for file in filelist.files() {
+        if crate::filelist::is_video_file(&file.path) {
+            continue;
+        }
         let loads = image_loader.load(&file.path).is_ok();
         if (options.loadable && loads) || (options.unloadable && !loads) {
             println!("{}", file.path.display());

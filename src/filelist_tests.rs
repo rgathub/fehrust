@@ -244,6 +244,35 @@ fn is_image_no_ext() {
 }
 
 #[test]
+fn is_video_mp4_and_upper_mkv() {
+    assert!(is_video_file(Path::new("a.mp4")));
+    assert!(is_video_file(Path::new("B.MKV")));
+    assert!(!is_video_file(Path::new("a.jpg")));
+}
+
+#[test]
+fn collect_includes_videos() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("a.jpg"), b"fixture").unwrap();
+    std::fs::write(dir.path().join("b.mp4"), b"fixture").unwrap();
+    std::fs::write(dir.path().join("c.txt"), b"fixture").unwrap();
+    let list = FileList::collect(&[dir.path().to_string_lossy().into_owned()], false);
+    assert_eq!(list.len(), 2);
+}
+
+#[test]
+fn filter_dimensions_skips_videos_without_probing() {
+    let loader = crate::image_loader::ImageLoader::new().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let video = dir.path().join("b.mp4");
+    std::fs::write(&video, b"not decodable").unwrap();
+    let mut list = FileList::from_single(FehFile::new(video));
+
+    list.filter_dimensions(&loader, Some((1, 1)), None);
+    assert_eq!(list.len(), 0);
+}
+
+#[test]
 fn remote_url_detection_is_scheme_specific() {
     assert!(is_remote_url("http://example.com/image.png"));
     assert!(is_remote_url("https://example.com/image.png"));

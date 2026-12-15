@@ -55,6 +55,22 @@ fn is_image_file(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
+pub const VIDEO_EXTENSIONS: &[&str] = &[
+    "mp4", "m4v", "mov", "mkv", "webm", "avi", "wmv", "flv", "mpg", "mpeg", "ts", "m2ts", "3gp",
+];
+
+pub fn is_video_file(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .map(|e| VIDEO_EXTENSIONS.contains(&e.to_lowercase().as_str()))
+        .unwrap_or(false)
+}
+
+/// Files the list accepts: images and videos.
+fn is_listable_file(path: &Path) -> bool {
+    is_image_file(path) || is_video_file(path)
+}
+
 impl FileList {
     pub fn empty() -> Self {
         Self {
@@ -80,7 +96,7 @@ impl FileList {
                 continue;
             }
             match crate::http::fetch_image(path_str) {
-                Ok(local_path) if is_image_file(&local_path) => {
+                Ok(local_path) if is_listable_file(&local_path) => {
                     list.files.push(FehFile::new(local_path));
                 }
                 Ok(_) => {}
@@ -102,7 +118,7 @@ impl FileList {
 
             let path = PathBuf::from(path_str);
             if path.is_file() {
-                if is_image_file(&path) {
+                if is_listable_file(&path) {
                     files.push(FehFile::new(path));
                 }
             } else if path.is_dir() {
@@ -112,7 +128,7 @@ impl FileList {
                         .into_iter()
                         .filter_map(|e| e.ok())
                     {
-                        if entry.file_type().is_file() && is_image_file(entry.path()) {
+                        if entry.file_type().is_file() && is_listable_file(entry.path()) {
                             files.push(FehFile::new(entry.into_path()));
                         }
                     }
@@ -120,7 +136,7 @@ impl FileList {
                     if let Ok(entries) = std::fs::read_dir(&path) {
                         for entry in entries.filter_map(|e| e.ok()) {
                             let p = entry.path();
-                            if p.is_file() && is_image_file(&p) {
+                            if p.is_file() && is_listable_file(&p) {
                                 files.push(FehFile::new(p));
                             }
                         }
@@ -152,7 +168,7 @@ impl FileList {
                 .into_iter()
                 .filter_map(|entry| entry.ok())
             {
-                if entry.file_type().is_file() && is_image_file(entry.path()) {
+                if entry.file_type().is_file() && is_listable_file(entry.path()) {
                     files.push(FehFile::new(entry.into_path()));
                 }
             }
@@ -401,7 +417,7 @@ impl FileList {
             .lines()
             .filter(|l| !l.trim().is_empty())
             .map(|l| PathBuf::from(l.trim()))
-            .filter(|p| p.is_file() && is_image_file(p))
+            .filter(|p| p.is_file() && is_listable_file(p))
             .map(FehFile::new)
             .collect();
         Self { files, current: 0 }
@@ -425,6 +441,9 @@ impl FileList {
         max: Option<(u32, u32)>,
     ) {
         self.files.retain(|f| {
+            if is_video_file(&f.path) {
+                return false;
+            }
             match loader.get_dimensions(&f.path) {
                 Ok((w, h)) => {
                     if let Some((min_w, min_h)) = min
