@@ -28,6 +28,11 @@ git am --abort 2>/dev/null || true
 git am --3way ../zhongfly/compile-lgpl-libmpv.patch
 sed -i '/ccache_conf.in/d' CMakeLists.txt
 sed -i '/ccache/d' exec.in
+# GNU ld resolves static libraries in order, so ngtcp2's link checks fail when
+# its libraries come before the objects (lld, used by upstream's clang builds,
+# doesn't care). Pass them as standard libraries, which go at the end.
+sed -i "s|\"-DCMAKE_C_FLAGS='-lz -lbrotlienc -lbrotlidec -lbrotlicommon -lzstd -lcrypt32'\"|\"-DCMAKE_C_STANDARD_LIBRARIES='-lssl -lcrypto -lz -lbrotlienc -lbrotlidec -lbrotlicommon -lzstd -lcrypt32 -lws2_32'\"|" packages/ngtcp2.cmake
+grep -q CMAKE_C_STANDARD_LIBRARIES packages/ngtcp2.cmake || { echo "ngtcp2 link-order fix did not apply" >&2; exit 1; }
 
 bash ../zhongfly/build.sh -t 64 -c gcc -s true
 
