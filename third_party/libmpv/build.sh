@@ -33,9 +33,10 @@ sed -i '/ccache/d' exec.in
 # needs them after libcrypto, and ngtcp2's OpenSSL QUIC check puts them first
 # (upstream's clang/lld builds don't care about order). libmpv doesn't need
 # TLS certificate compression, so build OpenSSL without it.
-sed -i -e 's/^\(\s*\)enable-brotli$/\1no-brotli/' -e 's/^\(\s*\)enable-zstd$/\1no-zstd/' \
-  -e 's/^\(\s*\)enable-zlib$/\1no-zlib/' packages/openssl.cmake
-if grep -q -E '^\s*enable-(brotli|zstd|zlib)$' packages/openssl.cmake; then
+sed -i -e '/CONFIGURE_COMMAND/,$ {' -e 's/^\(\s*\)enable-brotli$/\1no-brotli/' \
+  -e 's/^\(\s*\)enable-zstd$/\1no-zstd/' -e 's/^\(\s*\)\(enable-\)\?zlib$/\1no-zlib/' -e '}' \
+  packages/openssl.cmake
+if grep -q -E '^\s*(enable-)?(brotli|zstd|zlib)$' <(sed -n '/CONFIGURE_COMMAND/,$p' packages/openssl.cmake); then
   echo "OpenSSL compression options were not disabled" >&2; exit 1
 fi
 
