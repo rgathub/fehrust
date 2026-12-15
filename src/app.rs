@@ -29,6 +29,9 @@ const DEFAULT_HEIGHT: u32 = 600;
 pub const WM_REMOTE_IMAGE: u32 = WM_USER + 2;
 pub const WM_IMAGE_LOADED: u32 = WM_USER + 3;
 pub const WM_FILE_DISCOVERED: u32 = WM_USER + 4;
+/// Posted by the mpv wakeup callback; the UI thread then drains mpv events.
+#[allow(dead_code)] // handled once the player is wired into AppState
+pub const WM_MPV_WAKEUP: u32 = WM_USER + 5;
 
 type ImageLoadMessage = (u64, PathBuf, Result<DecodedImage, String>);
 

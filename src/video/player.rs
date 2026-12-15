@@ -1,0 +1,536 @@
+//! One libmpv instance rendering into a disabled child window of the main window.
+
+// Not wired into AppState until a later task.
+#![allow(dead_code)]
+
+use std::ffi::{CString, c_char, c_int, c_void};
+use std::path::Path;
+use std::sync::Once;
+
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Graphics::Gdi::ValidateRect;
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, DefWindowProcW, DestroyWindow, MoveWindow, PostMessageW, RegisterClassExW,
+    SW_HIDE, SW_SHOWNA, ShowWindow, WINDOW_EX_STYLE, WM_ERASEBKGND, WM_PAINT, WNDCLASSEXW,
+    WS_CHILD, WS_DISABLED,
+};
+use windows::core::{PCWSTR, w};
+
+use super::ffi::{
+    MPV_END_FILE_REASON_EOF, MPV_END_FILE_REASON_ERROR, MPV_EVENT_END_FILE, MPV_EVENT_NONE,
+    MPV_EVENT_PROPERTY_CHANGE, MPV_EVENT_SHUTDOWN, MPV_EVENT_START_FILE, MPV_EVENT_VIDEO_RECONFIG,
+    MPV_FORMAT_DOUBLE, MPV_FORMAT_FLAG, MPV_FORMAT_INT64, MpvLib, VideoError, mpv_event,
+    mpv_event_end_file, mpv_event_property, mpv_handle,
+};
+use super::view::VideoView;
+use crate::app::WM_MPV_WAKEUP;
+
+const CHILD_CLASS: PCWSTR = w!("fehrust_mpv_child");
+
+/// `reply_userdata` values for observed properties.
+const OBS_TIME_POS: u64 = 1;
+const OBS_DURATION: u64 = 2;
+const OBS_EOF_REACHED: u64 = 3;
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum VideoEvent {
+    Started { width: u32, height: u32 },
+    Time { position: f64, duration: f64 },
+    Ended,
+    Failed(String),
+}
+
+/// Owns the mpv handle, the child window it draws into, and the library.
+///
+/// Field order matters only for `lib`, which must drop last; `Drop` destroys
+/// mpv first and then the child window, while the library is still loaded.
+pub struct VideoPlayer {
+    handle: *mut mpv_handle,
+    child: HWND,
+    started: bool,
+    position: Option<f64>,
+    duration: f64,
+    lib: MpvLib,
+}
+
+unsafe extern "C" fn wakeup(d: *mut c_void) {
+    // Runs on an mpv thread: only post a message, never call into mpv.
+    // SAFETY: `d` is the parent HWND value; PostMessageW is thread-safe.
+    unsafe {
+        let _ = PostMessageW(Some(HWND(d)), WM_MPV_WAKEUP, WPARAM(0), LPARAM(0));
+    }
+}
+
+unsafe extern "system" fn child_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    // mpv draws everything; the child itself paints nothing.
+    unsafe {
+        match msg {
+            WM_ERASEBKGND => LRESULT(1),
+            WM_PAINT => {
+                let _ = ValidateRect(Some(hwnd), None);
+                LRESULT(0)
+            }
+            _ => DefWindowProcW(hwnd, msg, wp, lp),
+        }
+    }
+}
+
+fn register_child_class() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| unsafe {
+        let Ok(hinstance) = GetModuleHandleW(None) else {
+            return;
+        };
+        let wc = WNDCLASSEXW {
+            cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
+            lpfnWndProc: Some(child_proc),
+            hInstance: hinstance.into(),
+            lpszClassName: CHILD_CLASS,
+            ..Default::default()
+        };
+        RegisterClassExW(&wc);
+    });
+}
+
+fn cstr(s: &str) -> CString {
+    CString::new(s.replace('\0', "")).unwrap_or_default()
+}
+
+/// Maps the mpv events that need no player state. `error_text` turns an mpv
+/// error code into text (normally `MpvLib::error_text`).
+fn map_event(ev: &mpv_event, error_text: &dyn Fn(c_int) -> String) -> Option<VideoEvent> {
+    match ev.event_id {
+        MPV_EVENT_END_FILE if !ev.data.is_null() => {
+            // SAFETY: END_FILE events carry an mpv_event_end_file.
+            let end = unsafe { &*(ev.data as *const mpv_event_end_file) };
+            match end.reason {
+                MPV_END_FILE_REASON_EOF => Some(VideoEvent::Ended),
+                MPV_END_FILE_REASON_ERROR => Some(VideoEvent::Failed(error_text(end.error))),
+                _ => None,
+            }
+        }
+        // With keep-open=yes mpv pauses at the end instead of sending END_FILE.
+        MPV_EVENT_PROPERTY_CHANGE if ev.reply_userdata == OBS_EOF_REACHED && !ev.data.is_null() => {
+            // SAFETY: PROPERTY_CHANGE events carry an mpv_event_property.
+            let prop = unsafe { &*(ev.data as *const mpv_event_property) };
+            if prop.format == MPV_FORMAT_FLAG && !prop.data.is_null() {
+                // SAFETY: MPV_FORMAT_FLAG data points to a C int.
+                let flag = unsafe { *(prop.data as *const c_int) };
+                (flag != 0).then_some(VideoEvent::Ended)
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+impl VideoPlayer {
+    pub fn new(lib: MpvLib, parent: HWND) -> Result<Self, VideoError> {
+        register_child_class();
+        // SAFETY: plain Win32 window creation with a registered class.
+        let child = unsafe {
+            CreateWindowExW(
+                WINDOW_EX_STYLE::default(),
+                CHILD_CLASS,
+                PCWSTR::null(),
+                WS_CHILD | WS_DISABLED,
+                0,
+                0,
+                0,
+                0,
+                Some(parent),
+                None,
+                GetModuleHandleW(None).ok().map(|h| h.into()),
+                None,
+            )
+        }
+        .map_err(|e| VideoError::Mpv(format!("cannot create video window: {e}")))?;
+
+        // SAFETY: mpv_create has no preconditions.
+        let handle = unsafe { (lib.create)() };
+        if handle.is_null() {
+            unsafe {
+                let _ = DestroyWindow(child);
+            }
+            return Err(VideoError::Mpv("mpv_create failed".into()));
+        }
+        // From here on, Drop cleans up both the handle and the window.
+        let player = VideoPlayer {
+            handle,
+            child,
+            started: false,
+            position: None,
+            duration: 0.0,
+            lib,
+        };
+
+        let wid = (child.0 as usize).to_string();
+        for (name, value) in [
+            ("keep-open", "yes"),
+            ("hwdec", "auto-safe"),
+            ("input-default-bindings", "no"),
+            ("input-vo-keyboard", "no"),
+            ("osc", "no"),
+            ("wid", wid.as_str()),
+        ] {
+            let (n, v) = (cstr(name), cstr(value));
+            // SAFETY: valid handle and NUL-terminated strings.
+            let rc = unsafe { (player.lib.set_option_string)(handle, n.as_ptr(), v.as_ptr()) };
+            if rc < 0 {
+                return Err(VideoError::Mpv(format!(
+                    "mpv option {name}: {}",
+                    player.lib.error_text(rc)
+                )));
+            }
+        }
+        // SAFETY: valid, not yet initialised handle.
+        let rc = unsafe { (player.lib.initialize)(handle) };
+        if rc < 0 {
+            return Err(VideoError::Mpv(player.lib.error_text(rc)));
+        }
+        for (id, name, format) in [
+            (OBS_TIME_POS, "time-pos", MPV_FORMAT_DOUBLE),
+            (OBS_DURATION, "duration", MPV_FORMAT_DOUBLE),
+            (OBS_EOF_REACHED, "eof-reached", MPV_FORMAT_FLAG),
+        ] {
+            let n = cstr(name);
+            // SAFETY: valid handle and NUL-terminated name.
+            unsafe { (player.lib.observe_property)(handle, id, n.as_ptr(), format) };
+        }
+        // SAFETY: the callback only posts to `parent`; mpv_terminate_destroy
+        // (in Drop) guarantees no further calls afterwards.
+        unsafe { (player.lib.set_wakeup_callback)(handle, Some(wakeup), parent.0) };
+        Ok(player)
+    }
+
+    fn command(&self, args: &[&str]) {
+        let owned: Vec<CString> = args.iter().map(|a| cstr(a)).collect();
+        let mut ptrs: Vec<*const c_char> = owned.iter().map(|c| c.as_ptr()).collect();
+        ptrs.push(std::ptr::null());
+        // SAFETY: NULL-terminated array of NUL-terminated strings that outlive the call.
+        unsafe { (self.lib.command)(self.handle, ptrs.as_mut_ptr()) };
+    }
+
+    fn set_property(&self, name: &str, value: &str) {
+        let (n, v) = (cstr(name), cstr(value));
+        // SAFETY: valid handle and NUL-terminated strings.
+        unsafe { (self.lib.set_property_string)(self.handle, n.as_ptr(), v.as_ptr()) };
+    }
+
+    fn get_int64(&self, name: &str) -> Option<i64> {
+        let n = cstr(name);
+        let mut out: i64 = 0;
+        // SAFETY: MPV_FORMAT_INT64 writes an int64_t to `out`.
+        let rc = unsafe {
+            (self.lib.get_property)(
+                self.handle,
+                n.as_ptr(),
+                MPV_FORMAT_INT64,
+                &mut out as *mut i64 as *mut c_void,
+            )
+        };
+        (rc >= 0).then_some(out)
+    }
+
+    pub fn play(&mut self, path: &Path) {
+        self.started = false;
+        self.position = None;
+        self.duration = 0.0;
+        unsafe {
+            let _ = ShowWindow(self.child, SW_SHOWNA);
+        }
+        self.command(&["loadfile", &path.to_string_lossy()]);
+    }
+
+    pub fn stop(&mut self) {
+        self.command(&["stop"]);
+        unsafe {
+            let _ = ShowWindow(self.child, SW_HIDE);
+        }
+    }
+
+    pub fn toggle_pause(&mut self) {
+        self.command(&["cycle", "pause"]);
+    }
+
+    pub fn seek(&mut self, seconds: f64) {
+        self.command(&["seek", &seconds.to_string(), "relative"]);
+    }
+
+    pub fn toggle_mute(&mut self) {
+        self.command(&["cycle", "mute"]);
+    }
+
+    pub fn set_bounds(&self, width: i32, height: i32) {
+        unsafe {
+            let _ = MoveWindow(self.child, 0, 0, width.max(0), height.max(0), true);
+        }
+    }
+
+    pub fn apply_view(&self, view: &VideoView) {
+        for (name, value) in view.mpv_properties() {
+            self.set_property(name, &value);
+        }
+    }
+
+    /// Shows `ass` as `osd-overlay` id 1 (`ass-events`); empty removes it.
+    pub fn set_overlay(&self, ass: &str) {
+        let format = if ass.is_empty() { "none" } else { "ass-events" };
+        self.command(&["osd-overlay", "1", format, ass]);
+    }
+
+    pub fn is_paused(&self) -> bool {
+        let n = cstr("pause");
+        let mut flag: c_int = 0;
+        // SAFETY: MPV_FORMAT_FLAG writes a C int to `flag`.
+        let rc = unsafe {
+            (self.lib.get_property)(
+                self.handle,
+                n.as_ptr(),
+                MPV_FORMAT_FLAG,
+                &mut flag as *mut c_int as *mut c_void,
+            )
+        };
+        rc >= 0 && flag != 0
+    }
+
+    pub fn drain_events(&mut self) -> Vec<VideoEvent> {
+        let mut out = Vec::new();
+        loop {
+            // SAFETY: valid handle; the returned event stays valid until the
+            // next mpv_wait_event call, and we copy what we need before then.
+            let ev = unsafe { *(self.lib.wait_event)(self.handle, 0.0) };
+            match ev.event_id {
+                MPV_EVENT_NONE | MPV_EVENT_SHUTDOWN => break,
+                MPV_EVENT_START_FILE => {
+                    self.started = false;
+                    self.position = None;
+                    self.duration = 0.0;
+                }
+                MPV_EVENT_VIDEO_RECONFIG if !self.started => {
+                    if let (Some(w), Some(h)) =
+                        (self.get_int64("dwidth"), self.get_int64("dheight"))
+                        && w > 0
+                        && h > 0
+                    {
+                        self.started = true;
+                        out.push(VideoEvent::Started {
+                            width: w as u32,
+                            height: h as u32,
+                        });
+                    }
+                }
+                MPV_EVENT_PROPERTY_CHANGE
+                    if (ev.reply_userdata == OBS_TIME_POS || ev.reply_userdata == OBS_DURATION)
+                        && !ev.data.is_null() =>
+                {
+                    // SAFETY: PROPERTY_CHANGE events carry an mpv_event_property.
+                    let prop = unsafe { &*(ev.data as *const mpv_event_property) };
+                    let value = (prop.format == MPV_FORMAT_DOUBLE && !prop.data.is_null())
+                        // SAFETY: MPV_FORMAT_DOUBLE data points to a double.
+                        .then(|| unsafe { *(prop.data as *const f64) });
+                    if ev.reply_userdata == OBS_TIME_POS {
+                        self.position = value;
+                    } else {
+                        self.duration = value.unwrap_or(0.0);
+                    }
+                    if let Some(position) = self.position {
+                        out.push(VideoEvent::Time {
+                            position,
+                            duration: self.duration,
+                        });
+                    }
+                }
+                _ => {
+                    let lib = &self.lib;
+                    if let Some(e) = map_event(&ev, &|code| lib.error_text(code)) {
+                        out.push(e);
+                    }
+                }
+            }
+        }
+        out
+    }
+}
+
+impl Drop for VideoPlayer {
+    fn drop(&mut self) {
+        // SAFETY: the handle is valid and destroyed exactly once, before the
+        // window it renders into and before `lib` (a later field) unloads.
+        unsafe {
+            (self.lib.terminate_destroy)(self.handle);
+            let _ = DestroyWindow(self.child);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+    use std::time::{Duration, Instant};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        DispatchMessageW, MSG, PM_REMOVE, PeekMessageW, TranslateMessage, WS_OVERLAPPEDWINDOW,
+    };
+
+    fn end_file_event(end: &mut mpv_event_end_file) -> mpv_event {
+        mpv_event {
+            event_id: MPV_EVENT_END_FILE,
+            error: 0,
+            reply_userdata: 0,
+            data: end as *mut _ as *mut c_void,
+        }
+    }
+
+    fn end_file(reason: c_int, error: c_int) -> mpv_event_end_file {
+        mpv_event_end_file {
+            reason,
+            error,
+            playlist_entry_id: 1,
+            playlist_insert_id: 0,
+            playlist_insert_num_entries: 0,
+        }
+    }
+
+    fn err_text(code: c_int) -> String {
+        format!("error {code}")
+    }
+
+    #[test]
+    fn map_event_end_file_reasons() {
+        let mut eof = end_file(MPV_END_FILE_REASON_EOF, 0);
+        assert_eq!(
+            map_event(&end_file_event(&mut eof), &err_text),
+            Some(VideoEvent::Ended)
+        );
+        let mut err = end_file(MPV_END_FILE_REASON_ERROR, -17);
+        assert_eq!(
+            map_event(&end_file_event(&mut err), &err_text),
+            Some(VideoEvent::Failed("error -17".into()))
+        );
+        let mut stop = end_file(super::super::ffi::MPV_END_FILE_REASON_STOP, 0);
+        assert_eq!(map_event(&end_file_event(&mut stop), &err_text), None);
+    }
+
+    #[test]
+    fn map_event_eof_reached_flag() {
+        let name = cstr("eof-reached");
+        let mut flag: c_int = 1; // written through prop.data below
+        let mut prop = mpv_event_property {
+            name: name.as_ptr(),
+            format: MPV_FORMAT_FLAG,
+            data: &mut flag as *mut c_int as *mut c_void,
+        };
+        let ev = mpv_event {
+            event_id: MPV_EVENT_PROPERTY_CHANGE,
+            error: 0,
+            reply_userdata: OBS_EOF_REACHED,
+            data: &mut prop as *mut _ as *mut c_void,
+        };
+        assert_eq!(map_event(&ev, &err_text), Some(VideoEvent::Ended));
+        // SAFETY: prop.data points to `flag`.
+        unsafe { *(prop.data as *mut c_int) = 0 };
+        let ev2 = mpv_event {
+            data: &mut prop as *mut _ as *mut c_void,
+            ..ev
+        };
+        assert_eq!(map_event(&ev2, &err_text), None);
+    }
+
+    fn mpv_dir() -> PathBuf {
+        PathBuf::from(std::env::var("FEHRUST_MPV_DIR").expect("set FEHRUST_MPV_DIR"))
+    }
+
+    fn hidden_window() -> HWND {
+        unsafe {
+            CreateWindowExW(
+                WINDOW_EX_STYLE::default(),
+                w!("STATIC"),
+                PCWSTR::null(),
+                WS_OVERLAPPEDWINDOW,
+                0,
+                0,
+                320,
+                240,
+                None,
+                None,
+                None,
+                None,
+            )
+            .expect("create test window")
+        }
+    }
+
+    fn run_until(
+        player: &mut VideoPlayer,
+        done: impl Fn(&[VideoEvent]) -> bool,
+    ) -> Vec<VideoEvent> {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut events = Vec::new();
+        while Instant::now() < deadline && !done(&events) {
+            unsafe {
+                let mut msg = MSG::default();
+                while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                    let _ = TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+            }
+            events.extend(player.drain_events());
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        events
+    }
+
+    #[test]
+    #[ignore = "needs libmpv-2.dll"]
+    fn plays_fixture_to_end() {
+        let parent = hidden_window();
+        let lib = MpvLib::load_from(&mpv_dir()).expect("load libmpv");
+        let mut player = VideoPlayer::new(lib, parent).expect("create player");
+        player.set_bounds(320, 240);
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tiny.mp4");
+        player.play(&fixture);
+        let events = run_until(&mut player, |e| e.contains(&VideoEvent::Ended));
+        let started = events
+            .iter()
+            .position(|e| matches!(e, VideoEvent::Started { .. }))
+            .unwrap_or_else(|| panic!("no Started in {events:?}"));
+        let ended = events
+            .iter()
+            .position(|e| *e == VideoEvent::Ended)
+            .unwrap_or_else(|| panic!("no Ended in {events:?}"));
+        assert!(started < ended, "{events:?}");
+        drop(player);
+        unsafe {
+            let _ = DestroyWindow(parent);
+        }
+    }
+
+    #[test]
+    #[ignore = "needs libmpv-2.dll"]
+    fn corrupt_file_reports_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("corrupt.mp4");
+        let bytes: Vec<u8> = (0..4096u32)
+            .map(|i| (i.wrapping_mul(2_654_435_761) >> 13) as u8)
+            .collect();
+        std::fs::write(&path, bytes).unwrap();
+        let parent = hidden_window();
+        let lib = MpvLib::load_from(&mpv_dir()).expect("load libmpv");
+        let mut player = VideoPlayer::new(lib, parent).expect("create player");
+        player.play(&path);
+        let events = run_until(&mut player, |e| {
+            e.iter().any(|e| matches!(e, VideoEvent::Failed(_)))
+        });
+        assert!(
+            events.iter().any(|e| matches!(e, VideoEvent::Failed(_))),
+            "{events:?}"
+        );
+        drop(player);
+        unsafe {
+            let _ = DestroyWindow(parent);
+        }
+    }
+}
