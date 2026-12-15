@@ -262,6 +262,9 @@ fn dispatch_action(action: Action, state: &mut AppState, hwnd: HWND) {
             }
         }
         Action::Save => state.save_copy(),
+        Action::SeekBack => state.video_seek(-5.0),
+        Action::SeekForward => state.video_seek(5.0),
+        Action::ToggleMute => state.video_toggle_mute(),
         _ => {}
     }
 }

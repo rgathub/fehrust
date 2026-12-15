@@ -38,6 +38,7 @@ mod loading;
 mod modes;
 mod navigation;
 mod rendering;
+mod video;
 pub use modes::run;
 
 fn slideshow_timer_ms(delay: Option<f64>) -> Option<u32> {
