@@ -66,9 +66,10 @@ fn info_lines(state: &AppState, with_caption: bool) -> String {
     lines.join("\n")
 }
 
-/// Escapes text for an ASS event line.
+/// Escapes text for an ASS event line. libass has no `\\` escape, so like
+/// mpv's own `ass_escape` a backslash is followed by U+2060 (word joiner).
 pub fn ass_text(text: &str) -> String {
-    text.replace('\\', "\\\\")
+    text.replace('\\', "\\\u{2060}")
         .replace('{', "\\{")
         .replace('}', "\\}")
         .replace('\r', "")
@@ -161,8 +162,21 @@ mod tests {
 
     #[test]
     fn overlay_escapes_ass_specials() {
-        let ass = video_overlay_ass(Some("a{b}c\\d"), None, None, 0.0, 0.0);
-        assert!(ass.contains("a\\{b\\}c\\\\d"));
+        let ass = video_overlay_ass(Some("a{b}c"), None, None, 0.0, 0.0);
+        assert!(ass.contains("a\\{b\\}c"));
+    }
+
+    #[test]
+    fn overlay_backslash_uses_word_joiner() {
+        let ass = video_overlay_ass(Some("C:\\dir\\x.mp4"), None, None, 0.0, 0.0);
+        assert!(ass.contains("C:\\\u{2060}dir\\\u{2060}x.mp4"));
+        assert!(!ass.contains("\\\\"));
+    }
+
+    #[test]
+    fn overlay_escapes_caption() {
+        let ass = video_overlay_ass(None, Some("a{b}\nc"), None, 0.0, 0.0);
+        assert!(ass.contains("Caption: a\\{b\\}\\Nc"));
     }
 
     #[test]
