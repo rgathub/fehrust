@@ -3,6 +3,7 @@ use super::*;
 impl AppState {
     pub fn load_current_image(&mut self) {
         self.stop_video();
+        self.video_path = None;
         self.status_message = None;
         self.pan_x = 0.0;
         self.pan_y = 0.0;
@@ -272,7 +273,7 @@ impl AppState {
             if let Some(path) = current_path {
                 self.filelist.jump_to(&path.to_string_lossy());
             }
-            if self.current_image.is_none() && !self.video_active {
+            if self.needs_reload_after_batch() {
                 self.load_current_image();
             }
             self.update_title();
@@ -309,7 +310,7 @@ impl AppState {
         if let Some(path) = current_path {
             self.filelist.jump_to(&path.to_string_lossy());
         }
-        if self.current_image.is_none() && !self.video_active {
+        if self.needs_reload_after_batch() {
             self.load_current_image();
         }
         self.update_title();

@@ -148,25 +148,38 @@ fn file_event(ev: &mpv_event) -> Option<FileEvent> {
     }
 }
 
-/// Tracks whether mpv may hold a file open. END_FILE is sent once the stream
-/// is closed; only the END_FILE of the current entry releases it, so a stale
-/// END_FILE of a previous file is ignored.
+/// Tracks whether mpv may hold a file open, and which file events belong to.
+/// END_FILE is sent once the stream is closed; only the END_FILE of the
+/// current entry releases it, so a stale END_FILE of a previous file is
+/// ignored. `expected` is the playlist entry id of the last `loadfile`; events
+/// queued before that entry's START_FILE belong to an earlier file and are
+/// dropped, so a late EOF or error of file A cannot act on file B.
 #[derive(Debug, Default)]
 struct FileTracker {
-    /// `loadfile` sent, START_FILE not yet seen.
+    /// `loadfile` sent, START_FILE of the expected entry not yet seen.
     pending: bool,
+    /// The entry mpv has open (started, not yet ended).
     current: Option<i64>,
+    /// Entry id of the last `loadfile`, if mpv reported it.
+    expected: Option<i64>,
 }
 
 impl FileTracker {
-    fn on_loadfile(&mut self) {
+    fn on_loadfile(&mut self, expected: Option<i64>) {
         self.pending = true;
+        self.expected = expected;
+    }
+
+    fn is_expected(&self, id: i64) -> bool {
+        self.expected.is_none_or(|e| e == id)
     }
 
     fn apply(&mut self, event: FileEvent) {
         match event {
             FileEvent::Start(id) => {
-                self.pending = false;
+                if self.is_expected(id) {
+                    self.pending = false;
+                }
                 self.current = Some(id);
             }
             FileEvent::End(id) if self.current == Some(id) => self.current = None,
@@ -177,7 +190,27 @@ impl FileTracker {
     fn holds_file(&self) -> bool {
         self.pending || self.current.is_some()
     }
+
+    /// Whether non-file events (properties, reconfig) now belong to the
+    /// file of the last `loadfile`.
+    fn accepts_events(&self) -> bool {
+        !self.pending && self.current.is_some_and(|id| self.is_expected(id))
+    }
+
+    /// Whether END_FILE of entry `id` belongs to the file of the last
+    /// `loadfile` (checked before `apply`).
+    fn accepts_end(&self, id: i64) -> bool {
+        match self.expected {
+            Some(e) => e == id,
+            None => self.current == Some(id),
+        }
+    }
 }
+
+/// Properties reset before every `loadfile`: mpv keeps them across files, but
+/// each newly shown video must start playing (spec: navigating onto a video
+/// starts it), even if the previous one was paused.
+const PLAY_RESETS: &[(&str, &str)] = &[("pause", "no")];
 
 impl VideoPlayer {
     pub fn new(lib: MpvLib, parent: HWND) -> Result<Self, VideoError> {
@@ -289,14 +322,20 @@ impl VideoPlayer {
     }
 
     pub fn play(&mut self, path: &Path) {
-        self.files.on_loadfile();
         self.started = false;
         self.position = None;
         self.duration = 0.0;
         unsafe {
             let _ = ShowWindow(self.child, SW_SHOWNA);
         }
+        for (name, value) in PLAY_RESETS {
+            self.set_property(name, value);
+        }
         self.command(&["loadfile", &path.to_string_lossy()]);
+        // loadfile replaces the playlist synchronously, so entry 0 is the new
+        // file; its id tags which later events belong to it.
+        let expected = self.get_int64("playlist/0/id");
+        self.files.on_loadfile(expected);
     }
 
     pub fn stop(&mut self) {
@@ -383,11 +422,16 @@ impl VideoPlayer {
             match ev.event_id {
                 MPV_EVENT_NONE | MPV_EVENT_SHUTDOWN => break,
                 MPV_EVENT_END_FILE => {
-                    if let Some(file_event) = file_event(&ev) {
-                        self.files.apply(file_event);
-                    }
+                    let Some(file_event) = file_event(&ev) else {
+                        continue;
+                    };
+                    let FileEvent::End(id) = file_event else {
+                        continue;
+                    };
+                    let accept = self.files.accepts_end(id);
+                    self.files.apply(file_event);
                     let lib = &self.lib;
-                    if let Some(e) = map_event(&ev, &|code| lib.error_text(code)) {
+                    if accept && let Some(e) = map_event(&ev, &|code| lib.error_text(code)) {
                         out.push(e);
                     }
                 }
@@ -395,10 +439,16 @@ impl VideoPlayer {
                     if let Some(file_event) = file_event(&ev) {
                         self.files.apply(file_event);
                     }
+                    if self.files.accepts_events() {
+                        // Anything collected so far belonged to an earlier file.
+                        out.clear();
+                    }
                     self.started = false;
                     self.position = None;
                     self.duration = 0.0;
                 }
+                // Property changes and reconfigs of an earlier file.
+                _ if !self.files.accepts_events() => {}
                 MPV_EVENT_VIDEO_RECONFIG if !self.started => {
                     if let (Some(w), Some(h)) =
                         (self.get_int64("dwidth"), self.get_int64("dheight"))
@@ -522,9 +572,9 @@ mod tests {
     #[test]
     fn stale_end_file_of_previous_file_keeps_new_file_loaded() {
         let mut t = FileTracker::default();
-        t.on_loadfile();
+        t.on_loadfile(None);
         t.apply(FileEvent::Start(1));
-        t.on_loadfile(); // switch A -> B
+        t.on_loadfile(None); // switch A -> B
         t.apply(FileEvent::Start(2));
         t.apply(FileEvent::End(1));
         assert!(t.holds_file());
@@ -533,9 +583,9 @@ mod tests {
     #[test]
     fn end_of_previous_file_before_start_keeps_pending() {
         let mut t = FileTracker::default();
-        t.on_loadfile();
+        t.on_loadfile(None);
         t.apply(FileEvent::Start(1));
-        t.on_loadfile();
+        t.on_loadfile(None);
         t.apply(FileEvent::End(1));
         assert!(t.holds_file());
     }
@@ -543,9 +593,9 @@ mod tests {
     #[test]
     fn wait_ignores_stale_end_file_and_returns_on_current() {
         let mut t = FileTracker::default();
-        t.on_loadfile();
+        t.on_loadfile(None);
         t.apply(FileEvent::Start(1));
-        t.on_loadfile();
+        t.on_loadfile(None);
         let queued = [
             FileEvent::End(1),
             FileEvent::Start(2),
@@ -559,10 +609,58 @@ mod tests {
     fn wait_returns_at_once_when_nothing_is_loaded() {
         let mut t = FileTracker::default();
         assert_eq!(consumed_until_released(&mut t, &[]), Some(0));
-        t.on_loadfile();
+        t.on_loadfile(None);
         t.apply(FileEvent::Start(1));
         t.apply(FileEvent::End(1)); // ended (EOF/error) earlier
         assert_eq!(consumed_until_released(&mut t, &[]), Some(0));
+    }
+
+    #[test]
+    fn events_before_start_of_new_file_are_dropped() {
+        let mut t = FileTracker::default();
+        t.on_loadfile(Some(1));
+        t.apply(FileEvent::Start(1));
+        assert!(t.accepts_events());
+        t.on_loadfile(Some(2)); // switch A -> B
+        // A's queued eof-reached / time-pos: not B's.
+        assert!(!t.accepts_events());
+        // A's late END_FILE (EOF or error) is not B's either.
+        assert!(!t.accepts_end(1));
+        t.apply(FileEvent::End(1));
+        assert!(!t.accepts_events());
+        t.apply(FileEvent::Start(2));
+        assert!(t.accepts_events());
+        assert!(t.accepts_end(2));
+        assert!(!t.accepts_end(1));
+    }
+
+    #[test]
+    fn start_of_previous_file_after_switch_is_not_current() {
+        let mut t = FileTracker::default();
+        t.on_loadfile(Some(1));
+        t.on_loadfile(Some(2)); // A replaced before it started
+        t.apply(FileEvent::Start(1));
+        assert!(!t.accepts_events());
+        assert!(t.holds_file());
+        t.apply(FileEvent::End(1));
+        t.apply(FileEvent::Start(2));
+        assert!(t.accepts_events());
+    }
+
+    #[test]
+    fn unknown_entry_id_falls_back_to_current_file() {
+        let mut t = FileTracker::default();
+        t.on_loadfile(None);
+        assert!(!t.accepts_events());
+        t.apply(FileEvent::Start(5));
+        assert!(t.accepts_events());
+        assert!(t.accepts_end(5));
+        assert!(!t.accepts_end(4));
+    }
+
+    #[test]
+    fn play_resets_pause() {
+        assert!(PLAY_RESETS.contains(&("pause", "no")));
     }
 
     #[test]

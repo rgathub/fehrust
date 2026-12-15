@@ -38,7 +38,31 @@ pub fn slideshow_on_video_end(paused: bool, at_last: bool, on_last: OnLastSlide)
     }
 }
 
+/// Whether a file-discovery or remote batch must (re)load the current file:
+/// only when nothing is shown for it yet. A video already handed to mpv
+/// (playing, or failed with its error shown) is not restarted.
+pub fn needs_reload(
+    image_loaded: bool,
+    video_active: bool,
+    video_path: Option<&Path>,
+    current: Option<&Path>,
+) -> bool {
+    if image_loaded || video_active {
+        return false;
+    }
+    !(video_path.is_some() && video_path == current)
+}
+
 impl AppState {
+    pub(super) fn needs_reload_after_batch(&self) -> bool {
+        needs_reload(
+            self.current_image.is_some(),
+            self.video_active,
+            self.video_path.as_deref(),
+            self.filelist.current().map(|f| f.path.as_path()),
+        )
+    }
+
     fn player(&mut self) -> Option<&mut VideoPlayer> {
         match &mut self.video {
             VideoState::Ready(player) => Some(player),
@@ -103,8 +127,13 @@ impl AppState {
         }
     }
 
+    /// Shows and plays `path`. mpv always starts it playing (`play` resets
+    /// mpv's pause). The slideshow `paused` flag is left as it is: it only
+    /// controls whether the slideshow advances when the video ends; `p` on the
+    /// video then sets both from mpv's real pause state.
     pub fn show_video(&mut self, path: &Path) {
         self.video_active = true;
+        self.video_path = Some(path.to_path_buf());
         self.video_position = 0.0;
         self.video_duration = 0.0;
         self.video_overlay_second = None;
@@ -152,6 +181,7 @@ impl AppState {
     /// Destroys the mpv instance; called from WM_DESTROY.
     pub fn drop_video(&mut self) {
         self.video_active = false;
+        self.video_path = None;
         self.video = VideoState::Unloaded;
     }
 
@@ -315,8 +345,35 @@ impl AppState {
 
 #[cfg(test)]
 mod tests {
-    use super::{SlideshowStep, slideshow_on_video_end};
+    use super::{SlideshowStep, needs_reload, slideshow_on_video_end};
     use crate::config::OnLastSlide;
+    use std::path::Path;
+
+    #[test]
+    fn failed_video_is_not_restarted_for_same_file() {
+        let a = Path::new("a.mp4");
+        assert!(!needs_reload(false, false, Some(a), Some(a)));
+    }
+
+    #[test]
+    fn playing_video_or_loaded_image_is_not_reloaded() {
+        let a = Path::new("a.mp4");
+        assert!(!needs_reload(false, true, Some(a), Some(a)));
+        assert!(!needs_reload(true, false, None, Some(Path::new("x.png"))));
+    }
+
+    #[test]
+    fn other_or_unloaded_file_is_loaded() {
+        let a = Path::new("a.mp4");
+        assert!(needs_reload(
+            false,
+            false,
+            Some(a),
+            Some(Path::new("b.mp4"))
+        ));
+        assert!(needs_reload(false, false, None, Some(Path::new("x.png"))));
+        assert!(needs_reload(false, false, None, None));
+    }
 
     #[test]
     fn paused_slideshow_stays() {

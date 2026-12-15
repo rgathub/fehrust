@@ -157,6 +157,9 @@ pub struct AppState {
     pub status_message: Option<String>,
     /// True while the current file is a video (whether or not mpv is available).
     video_active: bool,
+    /// The video last handed to mpv (playing, ended or failed). File-discovery
+    /// and remote batches do not restart it while it is still the current file.
+    video_path: Option<PathBuf>,
     /// Display size of the current video, known once mpv reports it.
     video_size: Option<(u32, u32)>,
     video_position: f64,
@@ -289,6 +292,7 @@ impl AppState {
             window_height: DEFAULT_HEIGHT,
             status_message: None,
             video_active: false,
+            video_path: None,
             video_size: None,
             video_position: 0.0,
             video_duration: 0.0,
@@ -491,6 +495,7 @@ pub fn run_multiwindow(options: Options) -> windows::core::Result<()> {
             window_height: init_h,
             status_message: None,
             video_active: false,
+            video_path: None,
             video_size: None,
             video_position: 0.0,
             video_duration: 0.0,
