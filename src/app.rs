@@ -159,6 +159,9 @@ pub struct AppState {
     video_active: bool,
     /// Display size of the current video, known once mpv reports it.
     video_size: Option<(u32, u32)>,
+    video_position: f64,
+    video_duration: f64,
+    video_overlay_second: Option<u64>,
     last_video_view: Option<crate::video::view::VideoView>,
     // Dropped before the loader; WM_DESTROY also resets it before the window goes.
     video: video::VideoState,
@@ -287,6 +290,9 @@ impl AppState {
             status_message: None,
             video_active: false,
             video_size: None,
+            video_position: 0.0,
+            video_duration: 0.0,
+            video_overlay_second: None,
             last_video_view: None,
             video: video::VideoState::Unloaded,
         })
@@ -486,6 +492,9 @@ pub fn run_multiwindow(options: Options) -> windows::core::Result<()> {
             status_message: None,
             video_active: false,
             video_size: None,
+            video_position: 0.0,
+            video_duration: 0.0,
+            video_overlay_second: None,
             last_video_view: None,
             video: video::VideoState::Unavailable(video::MULTIWINDOW_MESSAGE.to_string()),
         };

@@ -2,6 +2,15 @@ use crate::app::AppState;
 use crate::config::ViewMode;
 
 pub fn build_info_string(state: &AppState) -> String {
+    info_lines(state, true)
+}
+
+/// Info text without the caption (videos show the caption separately).
+pub fn build_info_string_without_caption(state: &AppState) -> String {
+    info_lines(state, false)
+}
+
+fn info_lines(state: &AppState, with_caption: bool) -> String {
     let mut lines = Vec::new();
 
     // Mode indicator
@@ -49,12 +58,68 @@ pub fn build_info_string(state: &AppState) -> String {
     }
 
     // Caption
-    if let Some(ref caption) = state.current_caption {
+    if with_caption && let Some(ref caption) = state.current_caption {
         lines.push(String::new());
         lines.push(format!("Caption: {}", caption));
     }
 
     lines.join("\n")
+}
+
+/// Escapes text for an ASS event line.
+pub fn ass_text(text: &str) -> String {
+    text.replace('\\', "\\\\")
+        .replace('{', "\\{")
+        .replace('}', "\\}")
+        .replace('\r', "")
+        .replace('\n', "\\N")
+}
+
+/// `m:ss`, or `h:mm:ss` from one hour.
+pub fn format_time(seconds: f64) -> String {
+    let total = if seconds.is_finite() && seconds > 0.0 {
+        seconds as u64
+    } else {
+        0
+    };
+    let (h, m, s) = (total / 3600, total / 60 % 60, total % 60);
+    if h > 0 {
+        format!("{h}:{m:02}:{s:02}")
+    } else {
+        format!("{m}:{s:02}")
+    }
+}
+
+/// ASS events for the mpv OSD overlay: filename bottom-left, info (with
+/// caption and elapsed/total time) top-left. Empty when nothing is shown.
+pub fn video_overlay_ass(
+    filename: Option<&str>,
+    caption: Option<&str>,
+    info: Option<&str>,
+    position: f64,
+    duration: f64,
+) -> String {
+    let mut events = Vec::new();
+    if let Some(name) = filename {
+        events.push(format!("{{\\an1\\fs24}}{}", ass_text(name)));
+    }
+    if info.is_some() || caption.is_some() {
+        let mut lines = Vec::new();
+        if let Some(info) = info {
+            lines.push(ass_text(info));
+            let time = if duration > 0.0 {
+                format!("{} / {}", format_time(position), format_time(duration))
+            } else {
+                format_time(position)
+            };
+            lines.push(time);
+        }
+        if let Some(caption) = caption {
+            lines.push(format!("Caption: {}", ass_text(caption)));
+        }
+        events.push(format!("{{\\an7\\fs24}}{}", lines.join("\\N")));
+    }
+    events.join("\n")
 }
 
 fn format_file_size(bytes: u64) -> String {
@@ -72,6 +137,38 @@ fn format_file_size(bytes: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn format_time_minutes_and_hours() {
+        assert_eq!(format_time(65.4), "1:05");
+        assert_eq!(format_time(3725.0), "1:02:05");
+        assert_eq!(format_time(-3.0), "0:00");
+    }
+
+    #[test]
+    fn overlay_filename_only_has_no_time() {
+        let ass = video_overlay_ass(Some("clip.mp4"), None, None, 65.0, 120.0);
+        assert!(ass.contains("clip.mp4"));
+        assert!(!ass.contains("1:05"));
+    }
+
+    #[test]
+    fn overlay_info_has_time() {
+        let ass = video_overlay_ass(None, None, Some("Zoom: 100%"), 65.4, 120.0);
+        assert!(ass.contains("1:05 / 2:00"));
+        assert!(ass.contains("Zoom: 100%"));
+    }
+
+    #[test]
+    fn overlay_escapes_ass_specials() {
+        let ass = video_overlay_ass(Some("a{b}c\\d"), None, None, 0.0, 0.0);
+        assert!(ass.contains("a\\{b\\}c\\\\d"));
+    }
+
+    #[test]
+    fn overlay_empty_when_nothing_shown() {
+        assert_eq!(video_overlay_ass(None, None, None, 5.0, 10.0), "");
+    }
 
     #[test]
     fn format_file_size_bytes() {

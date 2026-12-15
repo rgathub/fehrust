@@ -224,10 +224,12 @@ fn dispatch_action(action: Action, state: &mut AppState, hwnd: HWND) {
         }
         Action::ToggleFilename => {
             state.options.draw_filename = !state.options.draw_filename;
+            state.refresh_video_overlay();
             window::invalidate(hwnd);
         }
         Action::ToggleInfo => {
             state.options.draw_info = !state.options.draw_info;
+            state.refresh_video_overlay();
             window::invalidate(hwnd);
         }
         Action::RotateCW => {

@@ -130,6 +130,16 @@ impl ThumbnailView {
                 },
                 None,
             )?;
+            let tile_brush = rt.CreateSolidColorBrush(
+                &D2D1_COLOR_F {
+                    r: 0.06,
+                    g: 0.06,
+                    b: 0.06,
+                    a: 1.0,
+                },
+                None,
+            )?;
+            let d2d_factory = rt.GetFactory()?;
             let sel_brush = rt.CreateSolidColorBrush(
                 &D2D1_COLOR_F {
                     r: 0.3,
@@ -198,8 +208,39 @@ impl ThumbnailView {
                     rt.FillRectangle(&cell_rect, &bg_brush);
                 }
 
+                let is_video = filelist
+                    .file_at(idx)
+                    .is_some_and(|file| crate::filelist::is_video_file(&file.path));
+                if is_video {
+                    // Videos are never decoded: dark tile with a play triangle.
+                    let tile = D2D_RECT_F {
+                        left: thumb_x,
+                        top: thumb_y,
+                        right: thumb_x + m.thumb_size,
+                        bottom: thumb_y + m.thumb_size,
+                    };
+                    rt.FillRectangle(&tile, &tile_brush);
+                    let (cx, cy) = (thumb_x + m.thumb_size / 2.0, thumb_y + m.thumb_size / 2.0);
+                    let half = m.thumb_size / 6.0;
+                    if let Ok(geometry) = d2d_factory.CreatePathGeometry()
+                        && let Ok(sink) = geometry.Open()
+                    {
+                        sink.BeginFigure(
+                            windows_numerics::Vector2::new(cx - half * 0.7, cy - half),
+                            D2D1_FIGURE_BEGIN_FILLED,
+                        );
+                        sink.AddLine(windows_numerics::Vector2::new(cx + half, cy));
+                        sink.AddLine(windows_numerics::Vector2::new(cx - half * 0.7, cy + half));
+                        sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+                        if sink.Close().is_ok() {
+                            rt.FillGeometry(&geometry, &text_brush, None);
+                        }
+                    }
+                }
+
                 // Load thumbnail bitmap on demand
-                if !self.cache.contains_key(&idx)
+                if !is_video
+                    && !self.cache.contains_key(&idx)
                     && let Some(file) = filelist.file_at(idx)
                     && let Ok(img) = image_loader.load_thumbnail(&file.path, m.thumb_size as u32)
                     && let Ok(bmp) = rt.CreateBitmapFromWicBitmap(&img.wic_bitmap, None)

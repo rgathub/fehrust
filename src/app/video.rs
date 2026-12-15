@@ -38,14 +38,6 @@ pub fn slideshow_on_video_end(paused: bool, at_last: bool, on_last: OnLastSlide)
     }
 }
 
-/// Escapes text for an ASS event line.
-fn ass_text(text: &str) -> String {
-    text.replace('\\', "\\\\")
-        .replace('{', "\\{")
-        .replace('}', "\\}")
-        .replace('\n', "\\N")
-}
-
 impl AppState {
     fn player(&mut self) -> Option<&mut VideoPlayer> {
         match &mut self.video {
@@ -69,18 +61,53 @@ impl AppState {
     /// while a video covers the client area.
     pub fn show_message(&mut self, message: &str) {
         self.status_message = Some(message.to_string());
-        if self.is_showing_video()
-            && let Some(player) = self.player()
-        {
-            player.set_overlay(&format!("{{\\an7\\fs24}}{}", ass_text(message)));
-        }
+        self.refresh_video_overlay();
         if self.hwnd != HWND::default() {
             window::invalidate(self.hwnd);
         }
     }
 
+    /// Redraws the filename/info overlay in mpv's OSD (the Direct2D overlays
+    /// are hidden under the video window).
+    pub fn refresh_video_overlay(&mut self) {
+        if !self.is_showing_video() {
+            return;
+        }
+        let filename = match &self.status_message {
+            Some(message) => Some(message.clone()),
+            None if self.options.draw_filename => self
+                .filelist
+                .current()
+                .map(|f| f.path.to_string_lossy().into_owned()),
+            None => None,
+        };
+        let info = self
+            .options
+            .draw_info
+            .then(|| crate::overlay::build_info_string_without_caption(self));
+        let caption = if self.options.draw_info {
+            self.current_caption.clone()
+        } else {
+            None
+        };
+        let ass = crate::overlay::video_overlay_ass(
+            filename.as_deref(),
+            caption.as_deref(),
+            info.as_deref(),
+            self.video_position,
+            self.video_duration,
+        );
+        self.video_overlay_second = Some(self.video_position as u64);
+        if let Some(player) = self.player() {
+            player.set_overlay(&ass);
+        }
+    }
+
     pub fn show_video(&mut self, path: &Path) {
         self.video_active = true;
+        self.video_position = 0.0;
+        self.video_duration = 0.0;
+        self.video_overlay_second = None;
         self.video_size = None;
         self.last_video_view = None;
         if self.hwnd == HWND::default() {
@@ -101,6 +128,7 @@ impl AppState {
                 unsafe {
                     let _ = KillTimer(Some(self.hwnd), SLIDESHOW_TIMER_ID);
                 }
+                self.refresh_video_overlay();
             }
             VideoState::Unavailable(message) => self.status_message = Some(message.clone()),
             VideoState::Unloaded => {}
@@ -162,9 +190,18 @@ impl AppState {
                     self.video_size = Some((width, height));
                     self.zoom_to_fit();
                     self.update_title();
+                    self.refresh_video_overlay();
                     window::invalidate(hwnd);
                 }
-                VideoEvent::Time { .. } => {}
+                VideoEvent::Time { position, duration } => {
+                    self.video_position = position;
+                    self.video_duration = duration;
+                    // Only the info overlay shows time; refresh once a second.
+                    if self.options.draw_info && self.video_overlay_second != Some(position as u64)
+                    {
+                        self.refresh_video_overlay();
+                    }
+                }
                 VideoEvent::Ended => {
                     if slideshow_timer_ms(self.options.slideshow_delay).is_some()
                         && self.filelist.len() > 1
