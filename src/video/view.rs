@@ -24,14 +24,22 @@ impl VideoView {
     /// `video-pan-y`, `video-rotate`, `vf`.
     ///
     /// Assumptions: `video-zoom` is log2 of the zoom relative to fit. Pan is
-    /// divided by the scaled video size (`video_w * zoom`, `video_h * zoom`)
-    /// as the fraction mpv expects; rotation by 90 degrees swapping the
-    /// axes is not compensated for. mpv applies rotation and flips itself.
+    /// in screen axes on both sides, so it is not swapped; it is divided by
+    /// the displayed (post-rotation) scaled video size as the fraction mpv
+    /// expects. At 90/270 degrees that size is `video_h * zoom` wide and
+    /// `video_w * zoom` tall. mpv applies rotation and flips itself.
     pub fn mpv_properties(&self) -> Vec<(&'static str, String)> {
         let zoom = if self.zoom > 0.0 && self.fit_zoom > 0.0 {
             (self.zoom / self.fit_zoom).log2()
         } else {
             0.0
+        };
+        let rotation = self.rotation.rem_euclid(360.0);
+        let quarter = (rotation - 90.0).abs() < 0.5 || (rotation - 270.0).abs() < 0.5;
+        let (disp_w, disp_h) = if quarter {
+            (self.video_h, self.video_w)
+        } else {
+            (self.video_w, self.video_h)
         };
         let frac = |pan: f64, dim: u32| {
             let size = dim as f64 * self.zoom;
@@ -46,9 +54,9 @@ impl VideoView {
         }
         vec![
             ("video-zoom", num(zoom)),
-            ("video-pan-x", num(frac(self.pan_x, self.video_w))),
-            ("video-pan-y", num(frac(self.pan_y, self.video_h))),
-            ("video-rotate", num(self.rotation.rem_euclid(360.0))),
+            ("video-pan-x", num(frac(self.pan_x, disp_w))),
+            ("video-pan-y", num(frac(self.pan_y, disp_h))),
+            ("video-rotate", num(rotation)),
             ("vf", vf.join(",")),
         ]
     }
@@ -117,6 +125,30 @@ mod tests {
         };
         assert_eq!(get(&v, "video-pan-x"), "0.5");
         assert_eq!(get(&v, "video-pan-y"), "-0.25");
+    }
+
+    #[test]
+    fn pan_divisor_follows_rotation() {
+        // 1920x1080 at zoom 1: pan 960 px / 540 px.
+        let at = |rot: f64| {
+            let v = VideoView {
+                rotation: rot,
+                video_w: 1920,
+                video_h: 1080,
+                pan_x: 960.0,
+                pan_y: 540.0,
+                ..view()
+            };
+            (get(&v, "video-pan-x"), get(&v, "video-pan-y"))
+        };
+        assert_eq!(at(0.0), ("0.5".to_string(), "0.5".to_string()));
+        assert_eq!(at(180.0), ("0.5".to_string(), "0.5".to_string()));
+        // Displayed size is 1080 wide, 1920 tall.
+        let (x, y) = at(90.0);
+        assert_eq!(x, (960.0f64 / 1080.0).to_string());
+        assert_eq!(y, (540.0f64 / 1920.0).to_string());
+        assert_eq!(at(270.0), (x, y));
+        assert_eq!(at(-90.0).0, at(90.0).0);
     }
 
     #[test]
