@@ -149,6 +149,22 @@ impl Renderer {
         Ok(())
     }
 
+    /// Replace the current bitmap's pixels with another frame of the same
+    /// size (tightly packed 32bpp premultiplied BGRA).
+    pub fn update_bitmap(&mut self, pixels: &[u8]) -> Result<()> {
+        let Some(bitmap) = &self.current_bitmap else {
+            return Ok(());
+        };
+        unsafe {
+            let size = bitmap.GetPixelSize();
+            let stride = size.width as usize * 4;
+            if pixels.len() != stride * size.height as usize {
+                return Err(Error::new(E_INVALIDARG, "frame size does not match bitmap"));
+            }
+            bitmap.CopyFromMemory(None, pixels.as_ptr().cast(), stride as u32)
+        }
+    }
+
     pub fn clear_bitmap(&mut self) {
         self.current_bitmap = None;
     }

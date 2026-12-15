@@ -1,4 +1,5 @@
 mod actions;
+mod animation;
 mod app;
 mod config;
 mod exif;
@@ -13,6 +14,7 @@ mod keybindings;
 mod menu;
 mod metrics;
 mod overlay;
+mod paths;
 mod renderer;
 mod slideshow;
 mod thumbnail;

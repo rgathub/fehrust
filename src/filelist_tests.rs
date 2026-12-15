@@ -379,3 +379,21 @@ fn randomize_preserves_length() {
     names.sort();
     assert_eq!(names, vec!["a.jpg", "b.jpg", "c.jpg", "d.jpg", "e.jpg"]);
 }
+
+#[test]
+fn remove_path_keeps_a_different_current_image_selected() {
+    let mut list = FileList::empty();
+    for name in ["a.jpg", "b.jpg", "c.jpg"] {
+        list.append(FehFile::new(PathBuf::from(name)));
+    }
+    let current = |list: &FileList| list.current().unwrap().path.clone();
+
+    list.set_current(1);
+    assert!(list.remove_path(Path::new("a.jpg")));
+    assert_eq!(current(&list), Path::new("b.jpg"));
+    assert!(list.remove_path(Path::new("missing.jpg")));
+    assert_eq!(list.len(), 2);
+    assert!(list.remove_path(Path::new("b.jpg")));
+    assert_eq!(current(&list), Path::new("c.jpg"));
+    assert!(!list.remove_path(Path::new("c.jpg")));
+}

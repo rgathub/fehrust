@@ -72,10 +72,7 @@ impl AppState {
                 self.window_width,
                 self.window_height,
             )?;
-            if let Some(image) = self.current_image.as_ref() {
-                self.renderer
-                    .load_bitmap(image, self.image_loader.wic_factory())?;
-            }
+            self.reload_bitmap()?;
             window::invalidate(self.hwnd);
             return Ok(());
         }
@@ -88,10 +85,7 @@ impl AppState {
         if self.renderer.resize(width, height).is_err() {
             self.renderer
                 .recreate_render_target(self.hwnd, width, height)?;
-            if let Some(image) = self.current_image.as_ref() {
-                self.renderer
-                    .load_bitmap(image, self.image_loader.wic_factory())?;
-            }
+            self.reload_bitmap()?;
         }
 
         // Re-fit image on resize if we're at fit-to-window zoom

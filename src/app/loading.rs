@@ -7,6 +7,7 @@ impl AppState {
         self.rotation = 0.0;
         self.flip_h = false;
         self.flip_v = false;
+        self.stop_animation();
         self.renderer.clear_bitmap();
         self.current_exif = None;
         self.current_caption = None;
@@ -39,19 +40,19 @@ impl AppState {
             let background_cancel = Arc::clone(&self.background_cancel);
             let metrics = self.metrics.clone();
             let handle = thread::spawn(move || {
-                if background_cancel.load(Ordering::Acquire)
-                    || load_cancel.load(Ordering::Acquire) != load_id
-                {
+                let cancelled = || {
+                    background_cancel.load(Ordering::Acquire)
+                        || load_cancel.load(Ordering::Acquire) != load_id
+                };
+                if cancelled() {
                     return;
                 }
                 let started = std::time::Instant::now();
                 let result = ImageLoader::new()
-                    .and_then(|loader| loader.decode_pixels(&path))
+                    .and_then(|loader| loader.decode_pixels(&path, &cancelled))
                     .map_err(|error| format!("Failed to load {}: {error}", path.display()));
                 metrics.log("image_decode", started, &format!("path={}", path.display()));
-                if background_cancel.load(Ordering::Acquire)
-                    || load_cancel.load(Ordering::Acquire) != load_id
-                {
+                if cancelled() {
                     return;
                 }
                 let _ = tx.send((load_id, path, result));
@@ -92,7 +93,8 @@ impl AppState {
             }
 
             match result {
-                Ok(decoded) => {
+                Ok(mut decoded) => {
+                    let animation = decoded.animation.take();
                     let image = match self.image_loader.loaded_from_pixels(decoded) {
                         Ok(image) => image,
                         Err(error) => {
@@ -108,6 +110,9 @@ impl AppState {
                     }
                     self.current_image = Some(image);
                     self.zoom_to_fit();
+                    if let Some(animation) = animation {
+                        self.start_animation(animation);
+                    }
 
                     if let Some(ref exif) = self.current_exif
                         && exif.orientation != 1

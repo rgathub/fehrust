@@ -309,7 +309,11 @@ unsafe extern "system" fn wnd_proc(
             menu::handle_menu_command(state, hwnd, cmd);
             LRESULT(0)
         }
-        WM_TIMER => {
+        WM_TIMER if wparam.0 == crate::app::ANIMATION_TIMER_ID => {
+            state.handle_animation_timer(hwnd);
+            LRESULT(0)
+        }
+        WM_TIMER if wparam.0 == crate::app::SLIDESHOW_TIMER_ID => {
             state.handle_timer();
             invalidate(hwnd);
             LRESULT(0)

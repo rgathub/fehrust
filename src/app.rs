@@ -22,7 +22,8 @@ use std::sync::{
 };
 use std::thread;
 
-const SLIDESHOW_TIMER_ID: usize = 1;
+pub const SLIDESHOW_TIMER_ID: usize = 1;
+pub const ANIMATION_TIMER_ID: usize = 2;
 const DEFAULT_WIDTH: u32 = 800;
 const DEFAULT_HEIGHT: u32 = 600;
 pub const WM_REMOTE_IMAGE: u32 = WM_USER + 2;
@@ -31,6 +32,7 @@ pub const WM_FILE_DISCOVERED: u32 = WM_USER + 4;
 
 type ImageLoadMessage = (u64, PathBuf, Result<DecodedImage, String>);
 
+mod animation;
 mod file_operations;
 mod loading;
 mod modes;
@@ -51,20 +53,15 @@ fn slideshow_timer_ms(delay: Option<f64>) -> Option<u32> {
 /// COPY_FILE_FAIL_IF_EXISTS, then delete the source; if that delete fails the
 /// copy is removed, so a reported success always means the source is gone.
 fn move_file(path: &Path, target: &Path) -> io::Result<()> {
-    use std::os::windows::ffi::OsStrExt;
-    use windows::Win32::Storage::FileSystem::{CopyFileW, MOVE_FILE_FLAGS, MoveFileExW};
+    use windows::Win32::Storage::FileSystem::{MOVE_FILE_FLAGS, MoveFileExW};
     use windows::core::PCWSTR;
 
     const ERROR_NOT_SAME_DEVICE: i32 = 17;
     let to_io = |e: windows::core::Error| io::Error::from_raw_os_error(e.code().0 & 0xFFFF);
-    let wide = |p: &Path| -> Vec<u16> {
-        p.as_os_str()
-            .encode_wide()
-            .chain(std::iter::once(0))
-            .collect()
-    };
-    let from = wide(path);
-    let to = wide(target);
+    let path = crate::paths::verbatim(path)?;
+    let target = crate::paths::verbatim(target)?;
+    let from = crate::paths::wide(&path);
+    let to = crate::paths::wide(&target);
 
     match unsafe {
         MoveFileExW(
@@ -76,25 +73,37 @@ fn move_file(path: &Path, target: &Path) -> io::Result<()> {
     .map_err(to_io)
     {
         Err(e) if e.raw_os_error() == Some(ERROR_NOT_SAME_DEVICE) => {
-            unsafe { CopyFileW(PCWSTR(from.as_ptr()), PCWSTR(to.as_ptr()), true) }
-                .map_err(to_io)?;
-            if let Err(remove_error) = std::fs::remove_file(path) {
-                let _ = std::fs::remove_file(target);
-                return Err(remove_error);
-            }
-            Ok(())
+            copy_then_delete(&path, &target)
         }
         other => other,
     }
 }
 
+/// The cross-volume half of [`move_file`]: copy without replacing, then
+/// delete the source, removing the copy again if that delete fails.
+fn copy_then_delete(path: &Path, target: &Path) -> io::Result<()> {
+    use windows::Win32::Storage::FileSystem::CopyFileW;
+    use windows::core::PCWSTR;
+
+    let from = crate::paths::wide(path);
+    let to = crate::paths::wide(target);
+    unsafe { CopyFileW(PCWSTR(from.as_ptr()), PCWSTR(to.as_ptr()), true) }
+        .map_err(|e| io::Error::from_raw_os_error(e.code().0 & 0xFFFF))?;
+    if let Err(remove_error) = std::fs::remove_file(path) {
+        let _ = std::fs::remove_file(target);
+        return Err(remove_error);
+    }
+    Ok(())
+}
+
 pub struct AppState {
     pub options: Options,
     pub filelist: FileList,
-    pub image_loader: ImageLoader,
     pub renderer: Renderer,
     pub metrics: crate::metrics::PerformanceMetrics,
     pub current_image: Option<LoadedImage>,
+    /// Playback state when the current image is an animated GIF
+    animation: Option<crate::animation::Player>,
     pub current_exif: Option<exif::ExifInfo>,
     pub hwnd: HWND,
 
@@ -140,6 +149,10 @@ pub struct AppState {
     pub(crate) worker_handles: Vec<thread::JoinHandle<()>>,
     window_width: u32,
     window_height: u32,
+
+    // Must stay last: fields drop in declaration order, and dropping the
+    // loader uninitializes COM, which has to outlive every WIC object above.
+    pub image_loader: ImageLoader,
 }
 
 impl AppState {
@@ -225,6 +238,7 @@ impl AppState {
             renderer,
             metrics,
             current_image: None,
+            animation: None,
             current_exif: None,
             hwnd: HWND::default(),
             zoom: 1.0,
@@ -415,6 +429,7 @@ pub fn run_multiwindow(options: Options) -> windows::core::Result<()> {
             metrics: state_metrics,
             image_loader,
             current_image: None,
+            animation: None,
             current_exif: None,
             hwnd,
             zoom: 1.0,
@@ -490,7 +505,65 @@ pub fn run_multiwindow(options: Options) -> windows::core::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{move_file, slideshow_timer_ms};
+    use super::{copy_then_delete, move_file, slideshow_timer_ms};
+
+    #[test]
+    fn copy_then_delete_moves_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("a.jpg");
+        let dst = dir.path().join("b.jpg");
+        std::fs::write(&src, b"data").unwrap();
+        copy_then_delete(&src, &dst).unwrap();
+        assert_eq!(std::fs::read(&dst).unwrap(), b"data");
+        assert!(!src.exists());
+    }
+
+    #[test]
+    fn copy_then_delete_never_overwrites_existing_target() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("a.jpg");
+        let dst = dir.path().join("b.jpg");
+        std::fs::write(&src, b"new").unwrap();
+        std::fs::write(&dst, b"old").unwrap();
+        let err = copy_then_delete(&src, &dst).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read(&dst).unwrap(), b"old");
+        assert_eq!(std::fs::read(&src).unwrap(), b"new");
+    }
+
+    #[test]
+    fn copy_then_delete_removes_the_copy_when_source_cannot_be_deleted() {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ: u32 = 1;
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("a.jpg");
+        let dst = dir.path().join("b.jpg");
+        std::fs::write(&src, b"data").unwrap();
+        // Allow reads (so the copy succeeds) but not deletion.
+        let _lock = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ)
+            .open(&src)
+            .unwrap();
+        assert!(copy_then_delete(&src, &dst).is_err());
+        assert!(!dst.exists(), "the copy must be rolled back");
+        assert_eq!(std::fs::read(&src).unwrap(), b"data");
+    }
+
+    /// Dropping `ImageLoader` uninitializes COM, so it must be the last field
+    /// of `AppState`; moving it earlier brings back the crash on exit.
+    #[test]
+    fn image_loader_is_the_last_app_state_field() {
+        let source = include_str!("app.rs");
+        let start = source.find("pub struct AppState {").unwrap();
+        let body = &source[start..start + source[start..].find("\n}").unwrap()];
+        let last_field = body
+            .lines()
+            .map(str::trim)
+            .rfind(|l| !l.is_empty() && !l.starts_with("//"))
+            .unwrap();
+        assert_eq!(last_field, "pub image_loader: ImageLoader,");
+    }
 
     #[test]
     fn move_file_never_overwrites_existing_target() {
@@ -511,6 +584,18 @@ mod tests {
         move_file(&src, &dst).unwrap();
         assert_eq!(std::fs::read(&dst).unwrap(), b"new");
         assert!(!src.exists());
+    }
+
+    #[test]
+    fn move_file_handles_paths_over_260_characters() {
+        let dir = tempfile::tempdir().unwrap();
+        let deep = dir.path().join("d".repeat(150)).join("e".repeat(150));
+        std::fs::create_dir_all(&deep).unwrap();
+        let src = deep.join("a.jpg");
+        let dst = deep.join("b.jpg");
+        std::fs::write(&src, b"x").unwrap();
+        move_file(&src, &dst).unwrap();
+        assert!(dst.exists() && !src.exists());
     }
 
     #[test]

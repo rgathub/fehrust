@@ -1,4 +1,3 @@
-use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 use windows::Win32::Foundation::{E_FAIL, GENERIC_ACCESS_RIGHTS};
@@ -6,13 +5,15 @@ use windows::Win32::Graphics::Imaging::*;
 use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
 use windows::core::*;
 
+use crate::exif::{exif_orientation_to_rotation, read_exif};
 use crate::image_loader::ImageLoader;
+use crate::paths::wide;
 
 const GENERIC_READ: u32 = 0x8000_0000;
 const GENERIC_WRITE: u32 = 0x4000_0000;
 
 /// WIC metadata query for the EXIF Orientation tag (274) in a JPEG.
-const JPEG_ORIENTATION_QUERY: &str = "/app1/ifd/{ushort=274}";
+const JPEG_ORIENTATION_QUERY: PCWSTR = w!("/app1/ifd/{ushort=274}");
 
 /// Rotation direction for saving a rotated image
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,11 +32,26 @@ pub enum RotateMethod {
 }
 
 impl RotateDirection {
-    pub fn to_wic_transform(self) -> WICBitmapTransformOptions {
-        match self {
-            RotateDirection::Clockwise90 => WICBitmapTransformRotate90,
-            RotateDirection::CounterClockwise90 => WICBitmapTransformRotate270,
-        }
+    /// The flip, then the rotation, that turn raw pixels with the given
+    /// orientation into the rotated image.
+    fn wic_transforms(
+        self,
+        orientation: u16,
+    ) -> (WICBitmapTransformOptions, WICBitmapTransformOptions) {
+        let (degrees, flip_h, flip_v) =
+            exif_orientation_to_rotation(self.apply_to_orientation(orientation));
+        let flip = match (flip_h, flip_v) {
+            (true, _) => WICBitmapTransformFlipHorizontal,
+            (_, true) => WICBitmapTransformFlipVertical,
+            _ => WICBitmapTransformRotate0,
+        };
+        let rotate = match degrees as u32 {
+            90 => WICBitmapTransformRotate90,
+            180 => WICBitmapTransformRotate180,
+            270 => WICBitmapTransformRotate270,
+            _ => WICBitmapTransformRotate0,
+        };
+        (flip, rotate)
     }
 
     /// The EXIF orientation that results from applying this rotation on top
@@ -61,13 +77,6 @@ impl RotateDirection {
             }
         }
     }
-}
-
-fn wide(path: &Path) -> Vec<u16> {
-    path.as_os_str()
-        .encode_wide()
-        .chain(std::iter::once(0))
-        .collect()
 }
 
 /// Removes the temp file on drop unless it was published.
@@ -115,65 +124,111 @@ impl ImageLoader {
     ///
     /// JPEGs with an EXIF Orientation tag are rotated losslessly by rewriting
     /// that tag in place. Everything else is re-encoded through WIC, which is
-    /// lossless for PNG/BMP/TIFF but lossy for JPEG.
+    /// lossless for PNG/BMP/TIFF but lossy for JPEG. A JPEG that has the tag
+    /// is never re-encoded: if the tag can't be written, this fails.
     pub fn save_rotated(&self, path: &Path, direction: RotateDirection) -> Result<RotateMethod> {
-        if self.try_rotate_jpeg_orientation(path, direction).is_ok() {
+        if let Some(current) = self.jpeg_orientation(path)? {
+            self.write_jpeg_orientation(path, direction.apply_to_orientation(current))?;
             return Ok(RotateMethod::Lossless);
         }
-        self.reencode_rotated(path, direction.to_wic_transform())?;
+        self.reencode_rotated(path, direction)?;
         Ok(RotateMethod::Reencoded)
     }
 
-    fn try_rotate_jpeg_orientation(&self, path: &Path, direction: RotateDirection) -> Result<()> {
+    fn open_decoder(&self, path: &Path, access: u32) -> Result<IWICBitmapDecoder> {
+        let path_wide = wide(path);
         unsafe {
-            let path_wide = wide(path);
-            let decoder = self.wic_factory().CreateDecoderFromFilename(
+            self.wic_factory().CreateDecoderFromFilename(
                 PCWSTR(path_wide.as_ptr()),
                 None,
-                GENERIC_ACCESS_RIGHTS(GENERIC_READ | GENERIC_WRITE),
+                GENERIC_ACCESS_RIGHTS(access),
                 WICDecodeMetadataCacheOnDemand,
-            )?;
+            )
+        }
+    }
+
+    /// The EXIF orientation, or `None` if this isn't a JPEG with that tag.
+    fn jpeg_orientation(&self, path: &Path) -> Result<Option<u16>> {
+        let decoder = self.open_decoder(path, GENERIC_READ)?;
+        unsafe {
             if decoder.GetContainerFormat()? != GUID_ContainerFormatJpeg {
-                return Err(Error::new(E_FAIL, "not a JPEG"));
+                return Ok(None);
             }
+            let Ok(reader) = decoder.GetFrame(0)?.GetMetadataQueryReader() else {
+                return Ok(None);
+            };
+            let mut value = PROPVARIANT::default();
+            if reader
+                .GetMetadataByName(JPEG_ORIENTATION_QUERY, &mut value)
+                .is_err()
+            {
+                return Ok(None);
+            }
+            Ok(Some(u16::try_from(&value)?))
+        }
+    }
+
+    /// Update an existing orientation tag without touching the image data.
+    fn write_jpeg_orientation(&self, path: &Path, orientation: u16) -> Result<()> {
+        let decoder = self.open_decoder(path, GENERIC_READ | GENERIC_WRITE)?;
+        unsafe {
             let frame = decoder.GetFrame(0)?;
-            let query = HSTRING::from(JPEG_ORIENTATION_QUERY);
-
-            // Only proceed if the tag already exists: the fast encoder can
-            // update it in place without rewriting the file.
-            let mut current = PROPVARIANT::default();
-            frame
-                .GetMetadataQueryReader()?
-                .GetMetadataByName(&query, &mut current)?;
-            let current = u16::try_from(&current)?;
-
-            let new_value = PROPVARIANT::from(direction.apply_to_orientation(current));
             let fast = self
                 .wic_factory()
                 .CreateFastMetadataEncoderFromFrameDecode(&frame)?;
             fast.GetMetadataQueryWriter()?
-                .SetMetadataByName(&query, &new_value)?;
+                .SetMetadataByName(JPEG_ORIENTATION_QUERY, &PROPVARIANT::from(orientation))?;
             fast.Commit()
         }
     }
 
-    fn reencode_rotated(&self, path: &Path, transform: WICBitmapTransformOptions) -> Result<()> {
+    /// Carry EXIF/XMP and the colour profile over to a re-encoded JPEG.
+    /// Best effort: a file with odd metadata can still be rotated.
+    fn copy_jpeg_metadata(&self, from: &IWICBitmapFrameDecode, to: &IWICBitmapFrameEncode) {
+        unsafe {
+            if let Ok(reader) = from.cast::<IWICMetadataBlockReader>()
+                && let Ok(writer) = to.cast::<IWICMetadataBlockWriter>()
+            {
+                let _ = writer.InitializeFromBlockReader(&reader);
+            }
+            let mut count = 0u32;
+            if from.GetColorContexts(&mut [], &mut count).is_ok() && count > 0 {
+                let mut profiles: Vec<_> = (0..count)
+                    .map(|_| self.wic_factory().CreateColorContext().ok())
+                    .collect();
+                if from.GetColorContexts(&mut profiles, &mut count).is_ok() {
+                    let _ = to.SetColorContexts(&profiles);
+                }
+            }
+        }
+    }
+
+    fn reencode_rotated(&self, path: &Path, direction: RotateDirection) -> Result<()> {
+        // The new file has no orientation tag, so bake in the orientation the
+        // viewer was applying, on top of the requested turn.
+        let orientation = read_exif(path).map_or(1, |info| info.orientation);
+        let (flip, rotate) = direction.wic_transforms(orientation);
         let (tmp_path, mut tmp_guard) = reserve_temp_file(path)?;
 
         // Every WIC object referencing the source file lives in this scope,
         // so the file handle is closed before the rename below.
         unsafe {
-            let path_wide = wide(path);
-            let decoder = self.wic_factory().CreateDecoderFromFilename(
-                PCWSTR(path_wide.as_ptr()),
-                None,
-                GENERIC_ACCESS_RIGHTS(GENERIC_READ),
-                WICDecodeMetadataCacheOnDemand,
-            )?;
+            let decoder = self.open_decoder(path, GENERIC_READ)?;
+            // Only one frame is written back, so saving an animated GIF or a
+            // multi-page TIFF would discard the rest of the file.
+            let frame_count = decoder.GetFrameCount()?;
+            if frame_count > 1 {
+                return Err(Error::new(
+                    E_FAIL,
+                    format!("file has {frame_count} frames; saving would keep only the first"),
+                ));
+            }
             let frame = decoder.GetFrame(0)?;
 
             let rotator: IWICBitmapFlipRotator = self.wic_factory().CreateBitmapFlipRotator()?;
-            rotator.Initialize(&frame, transform)?;
+            let flipper: IWICBitmapFlipRotator = self.wic_factory().CreateBitmapFlipRotator()?;
+            flipper.Initialize(&frame, flip)?;
+            rotator.Initialize(&flipper, rotate)?;
 
             let container_format = decoder.GetContainerFormat()?;
             let tmp_wide = wide(&tmp_path);
@@ -198,6 +253,10 @@ impl ImageLoader {
             let mut pixel_format = rotator.GetPixelFormat()?;
             frame_encode.SetPixelFormat(&mut pixel_format)?;
 
+            if container_format == GUID_ContainerFormatJpeg && orientation == 1 {
+                self.copy_jpeg_metadata(&frame, &frame_encode);
+            }
+
             frame_encode.WriteSource(&rotator, std::ptr::null())?;
             frame_encode.Commit()?;
             encoder.Commit()?;
@@ -213,8 +272,7 @@ impl ImageLoader {
 #[cfg(test)]
 mod tests {
     use super::RotateDirection::*;
-    use super::reserve_temp_file;
-    use crate::exif::exif_orientation_to_rotation;
+    use super::*;
 
     type M = [[i32; 2]; 2];
 
@@ -263,6 +321,69 @@ mod tests {
         }
     }
 
+    /// The flip-then-rotate that re-encoding applies to raw pixels must give
+    /// what the viewer shows after the turn, for every starting orientation,
+    /// including the mirrored ones (2, 4, 5, 7) where the order matters.
+    #[test]
+    fn reencode_transforms_match_the_displayed_result_for_every_orientation() {
+        let wic = |t| match t {
+            t if t == WICBitmapTransformRotate0 => [[1, 0], [0, 1]],
+            t if t == WICBitmapTransformRotate90 => rot_cw(90.0),
+            t if t == WICBitmapTransformRotate180 => rot_cw(180.0),
+            t if t == WICBitmapTransformRotate270 => rot_cw(270.0),
+            t if t == WICBitmapTransformFlipHorizontal => [[-1, 0], [0, 1]],
+            t if t == WICBitmapTransformFlipVertical => [[1, 0], [0, -1]],
+            t => panic!("unexpected transform {t:?}"),
+        };
+        for direction in [Clockwise90, CounterClockwise90] {
+            for start in 1..=8u16 {
+                let (flip, rotate) = direction.wic_transforms(start);
+                assert_eq!(
+                    mul(wic(rotate), wic(flip)),
+                    display(direction.apply_to_orientation(start)),
+                    "{direction:?} from {start}"
+                );
+            }
+        }
+    }
+
+    /// A 1x1 GIF with the given number of frames.
+    fn gif(frames: usize) -> Vec<u8> {
+        let mut data = b"GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff".to_vec();
+        for _ in 0..frames {
+            data.extend_from_slice(b"\x2c\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02\x44\x01\x00");
+        }
+        data.push(0x3b);
+        data
+    }
+
+    #[test]
+    fn save_rotated_leaves_multi_frame_files_untouched() {
+        let loader = crate::image_loader::ImageLoader::new().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("animated.gif");
+        let original = gif(2);
+        std::fs::write(&path, &original).unwrap();
+
+        let err = loader.save_rotated(&path, Clockwise90).unwrap_err();
+        assert!(err.message().contains("2 frames"), "{err}");
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+        // The temp file must be cleaned up too.
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn save_rotated_still_saves_single_frame_files() {
+        let loader = crate::image_loader::ImageLoader::new().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("still.gif");
+        std::fs::write(&path, gif(1)).unwrap();
+
+        loader.save_rotated(&path, Clockwise90).unwrap();
+        assert_eq!(loader.get_dimensions(&path).unwrap(), (1, 1));
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
     #[test]
     fn reserve_temp_file_never_reuses_an_existing_path() {
         let dir = tempfile::tempdir().unwrap();
@@ -298,5 +419,78 @@ mod tests {
     fn clockwise_from_normal_is_orientation_6() {
         assert_eq!(Clockwise90.apply_to_orientation(1), 6);
         assert_eq!(CounterClockwise90.apply_to_orientation(1), 8);
+    }
+
+    /// Copy a fixture somewhere it can be modified.
+    fn fixture(name: &str) -> (tempfile::TempDir, PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(name);
+        std::fs::copy(Path::new("tests/fixtures").join(name), &path).unwrap();
+        (dir, path)
+    }
+
+    #[test]
+    fn tagged_jpeg_is_rotated_by_changing_only_the_tag() {
+        let loader = ImageLoader::new().unwrap();
+        let (_dir, path) = fixture("orientation_6.jpg");
+        let before = std::fs::read(&path).unwrap();
+
+        let method = loader.save_rotated(&path, Clockwise90).unwrap();
+
+        assert_eq!(method, RotateMethod::Lossless);
+        assert_eq!(read_exif(&path).unwrap().orientation, 3);
+        let after = std::fs::read(&path).unwrap();
+        assert_eq!(before.len(), after.len());
+        let changed = before.iter().zip(&after).filter(|(a, b)| a != b).count();
+        assert_eq!(changed, 1);
+    }
+
+    #[test]
+    fn tagged_jpeg_is_not_reencoded_when_it_cannot_be_written() {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ: u32 = 1;
+        const FILE_SHARE_DELETE: u32 = 4;
+
+        let loader = ImageLoader::new().unwrap();
+        let (_dir, path) = fixture("orientation_6.jpg");
+        let before = std::fs::read(&path).unwrap();
+        let reader = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ | FILE_SHARE_DELETE)
+            .open(&path)
+            .unwrap();
+
+        assert!(loader.save_rotated(&path, Clockwise90).is_err());
+        drop(reader);
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+    }
+
+    #[test]
+    fn reencoded_jpeg_keeps_its_metadata_and_colour_profile() {
+        let loader = ImageLoader::new().unwrap();
+        let (_dir, path) = fixture("no_orientation.jpg");
+
+        let method = loader.save_rotated(&path, Clockwise90).unwrap();
+
+        assert_eq!(method, RotateMethod::Reencoded);
+        assert_eq!(loader.get_dimensions(&path).unwrap(), (16, 32));
+        let make = read_exif(&path).unwrap().camera_make.unwrap();
+        assert!(make.contains("TestCam"), "{make}");
+        let bytes = std::fs::read(&path).unwrap();
+        assert!(bytes.windows(11).any(|w| w == b"ICC_PROFILE"));
+    }
+
+    #[test]
+    fn reencoding_bakes_in_the_displayed_orientation() {
+        let loader = ImageLoader::new().unwrap();
+        let (_dir, path) = fixture("orientation_6.tif");
+
+        loader.save_rotated(&path, Clockwise90).unwrap();
+
+        // Raw red|blue shown at 90 degrees, turned 90 more: upside down.
+        let image = loader.decode_pixels(&path, &|| false).unwrap();
+        assert_eq!((image.width, image.height), (2, 1));
+        assert_eq!(image.pixels, [255, 0, 0, 255, 0, 0, 255, 255]);
+        assert_eq!(read_exif(&path).map_or(1, |info| info.orientation), 1);
     }
 }
