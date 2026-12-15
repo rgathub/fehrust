@@ -14,7 +14,7 @@
 - Rotate-and-save now releases the source file before replacing it and cleans up its temp file on failure.
 - Rotate-and-save refuses animated GIFs and other multi-frame files instead of discarding every frame but the first.
 - Rotate-and-save no longer re-encodes a JPEG whose orientation tag can't be written, keeps EXIF, XMP, and the colour profile of JPEGs it does re-encode, and respects the existing orientation of other formats.
-- Save Copy now copies the file itself, so animation, quality, and metadata are kept.
+- Save Copy now copies the file itself, so animation, quality, and metadata are kept. It never replaces an existing copy: if `name_copy.ext` exists it saves `name_copy2.ext`, and so on.
 - Deleting no longer removes the wrong list entry if the slideshow advances during a prompt.
 - `--move` works with paths over 260 characters.
 

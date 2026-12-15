@@ -421,14 +421,20 @@ mod tests {
 
     /// A 2x1 GIF: black at x=0, then white at x=1 (each frame is 1x1).
     fn animated_gif(loop_count: Option<u16>) -> Vec<u8> {
+        animated_gif_with_disposal(loop_count, 1)
+    }
+
+    /// As `animated_gif`, with the given disposal method on the first frame.
+    fn animated_gif_with_disposal(loop_count: Option<u16>, first_disposal: u8) -> Vec<u8> {
         let mut data = b"GIF89a\x02\x00\x01\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff".to_vec();
         if let Some(count) = loop_count {
             data.extend_from_slice(b"\x21\xff\x0bNETSCAPE2.0\x03\x01");
             data.extend_from_slice(&count.to_le_bytes());
             data.push(0);
         }
-        for (left, delay, code) in [(0u8, 5u8, 0x44u8), (1, 20, 0x4c)] {
-            data.extend_from_slice(&[0x21, 0xf9, 4, 0x04, delay, 0, 0, 0]);
+        for (left, delay, code, disposal) in [(0u8, 5u8, 0x44u8, first_disposal), (1, 20, 0x4c, 1)]
+        {
+            data.extend_from_slice(&[0x21, 0xf9, 4, disposal << 2, delay, 0, 0, 0]);
             data.extend_from_slice(&[0x2c, left, 0, 0, 0, 1, 0, 1, 0, 0]);
             data.extend_from_slice(&[2, 2, code, 1, 0]);
         }
@@ -462,6 +468,22 @@ mod tests {
             [0, 0, 0, 255, 255, 255, 255, 255]
         );
         assert_eq!(decoded.pixels, animation.frames[0].pixels);
+    }
+
+    /// Checks the disposal method is actually read from the file: with
+    /// "restore to background" the first frame's pixel is cleared before the
+    /// second frame, drawn at x=1, is composited.
+    #[test]
+    fn gif_disposal_and_frame_offset_are_read() {
+        let frames = |disposal| {
+            decode_bytes(&animated_gif_with_disposal(None, disposal), false)
+                .unwrap()
+                .animation
+                .unwrap()
+                .frames
+        };
+        assert_eq!(frames(1)[1].pixels, [0, 0, 0, 255, 255, 255, 255, 255]);
+        assert_eq!(frames(2)[1].pixels, [0, 0, 0, 0, 255, 255, 255, 255]);
     }
 
     #[test]

@@ -321,6 +321,32 @@ mod tests {
         }
     }
 
+    /// The flip-then-rotate that re-encoding applies to raw pixels must give
+    /// what the viewer shows after the turn, for every starting orientation,
+    /// including the mirrored ones (2, 4, 5, 7) where the order matters.
+    #[test]
+    fn reencode_transforms_match_the_displayed_result_for_every_orientation() {
+        let wic = |t| match t {
+            t if t == WICBitmapTransformRotate0 => [[1, 0], [0, 1]],
+            t if t == WICBitmapTransformRotate90 => rot_cw(90.0),
+            t if t == WICBitmapTransformRotate180 => rot_cw(180.0),
+            t if t == WICBitmapTransformRotate270 => rot_cw(270.0),
+            t if t == WICBitmapTransformFlipHorizontal => [[-1, 0], [0, 1]],
+            t if t == WICBitmapTransformFlipVertical => [[1, 0], [0, -1]],
+            t => panic!("unexpected transform {t:?}"),
+        };
+        for direction in [Clockwise90, CounterClockwise90] {
+            for start in 1..=8u16 {
+                let (flip, rotate) = direction.wic_transforms(start);
+                assert_eq!(
+                    mul(wic(rotate), wic(flip)),
+                    display(direction.apply_to_orientation(start)),
+                    "{direction:?} from {start}"
+                );
+            }
+        }
+    }
+
     /// A 1x1 GIF with the given number of frames.
     fn gif(frames: usize) -> Vec<u8> {
         let mut data = b"GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff".to_vec();
