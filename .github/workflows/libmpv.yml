@@ -6,10 +6,6 @@ name: libmpv
 
 on:
   workflow_dispatch:
-  # Temporary: workflow_dispatch only works once this file is on main.
-  push:
-    branches: [feature/video-playback]
-    paths: [.github/workflows/libmpv.yml]
 
 permissions:
   contents: write
