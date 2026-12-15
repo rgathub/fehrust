@@ -1,6 +1,7 @@
 //! Video playback through a runtime-loaded libmpv.
 
 pub mod ffi;
+pub mod view;
 
 #[cfg(test)]
 mod tests {
