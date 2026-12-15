@@ -28,11 +28,16 @@ git am --abort 2>/dev/null || true
 git am --3way ../zhongfly/compile-lgpl-libmpv.patch
 sed -i '/ccache_conf.in/d' CMakeLists.txt
 sed -i '/ccache/d' exec.in
-# GNU ld resolves static libraries in order, so ngtcp2's link checks fail when
-# its libraries come before the objects (lld, used by upstream's clang builds,
-# doesn't care). Pass them as standard libraries, which go at the end.
-sed -i "s|\"-DCMAKE_C_FLAGS='-lz -lbrotlienc -lbrotlidec -lbrotlicommon -lzstd -lcrypt32'\"|\"-DCMAKE_C_STANDARD_LIBRARIES='-lssl -lcrypto -lz -lbrotlienc -lbrotlidec -lbrotlicommon -lzstd -lcrypt32 -lws2_32'\"|" packages/ngtcp2.cmake
-grep -q CMAKE_C_STANDARD_LIBRARIES packages/ngtcp2.cmake || { echo "ngtcp2 link-order fix did not apply" >&2; exit 1; }
+# OpenSSL is built here with Brotli/Zstandard/zlib certificate compression,
+# which makes every static user of libcrypto link those libraries too. GNU ld
+# needs them after libcrypto, and ngtcp2's OpenSSL QUIC check puts them first
+# (upstream's clang/lld builds don't care about order). libmpv doesn't need
+# TLS certificate compression, so build OpenSSL without it.
+sed -i -e 's/^\(\s*\)enable-brotli$/\1no-brotli/' -e 's/^\(\s*\)enable-zstd$/\1no-zstd/' \
+  -e 's/^\(\s*\)enable-zlib$/\1no-zlib/' packages/openssl.cmake
+if grep -q -E '^\s*enable-(brotli|zstd|zlib)$' packages/openssl.cmake; then
+  echo "OpenSSL compression options were not disabled" >&2; exit 1
+fi
 
 bash ../zhongfly/build.sh -t 64 -c gcc -s true
 
