@@ -1,13 +1,13 @@
 # Pinned libmpv-2.dll shipped with fehrust releases. Read by release.yml.
 # tag/url/sha256 and licenses_url/licenses_sha256 (libmpv-licenses.zip) are filled in after the first run of the "libmpv" workflow
 # (.github/workflows/libmpv.yml); until then the release workflow fails.
-tag=PENDING_FIRST_BUILD
-url=PENDING_FIRST_BUILD
-sha256=PENDING_FIRST_BUILD
-licenses_url=PENDING_FIRST_BUILD
-licenses_sha256=PENDING_FIRST_BUILD
-mpv_version=PENDING_FIRST_BUILD
-ffmpeg_version=PENDING_FIRST_BUILD
+tag=libmpv-20261215-1
+url=https://github.com/rgathub/fehrust/releases/download/libmpv-20261215-1/libmpv-2.dll
+sha256=6fa09b41c5f09f0496bd25de0ad6256e23d935fc22e3712c13abbbcb639097ad
+licenses_url=https://github.com/rgathub/fehrust/releases/download/libmpv-20261215-1/libmpv-licenses.zip
+licenses_sha256=b60ffef6ad0b5c142ab5a28a2a886ab9d269200da72728cca51a2f6f99d182b5
+mpv_version=v0.42.0-282-g9880c3f7
+ffmpeg_version=n9.2-dev-2010-g9a7b36b8b
 mpv_source=https://github.com/mpv-player/mpv (exact revision in versions.txt on the release)
 ffmpeg_source=https://github.com/FFmpeg/FFmpeg (exact revision in versions.txt on the release)
 winbuild_cmake_commit=75033c1e5b207aee88d0c44a5839331ba64dfb5d
