@@ -6,6 +6,7 @@ use std::sync::Once;
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Gdi::ValidateRect;
+use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, MoveWindow, PostMessageW, RegisterClassExW,
@@ -233,6 +234,16 @@ impl VideoPlayer {
             )
         }
         .map_err(|e| VideoError::Mpv(format!("cannot create video window: {e}")))?;
+
+        // mpv_terminate_destroy calls CoUninitialize on this thread once more
+        // than mpv initialized COM here. Give it a reference of its own to
+        // release, so the UI thread's COM (and every WIC object on it) stays
+        // alive after the player is dropped. If mpv ever balances its calls,
+        // this leaves one extra reference for the life of the thread, which
+        // is harmless.
+        // SAFETY: COM is already initialized as MTA on the UI thread by the
+        // image loader, so this only adds a reference.
+        let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
 
         // SAFETY: mpv_create has no preconditions.
         let handle = unsafe { (lib.create)() };
@@ -755,6 +766,43 @@ mod tests {
         unsafe {
             let _ = DestroyWindow(parent);
         }
+    }
+
+    /// mpv_terminate_destroy calls CoUninitialize on the calling thread once
+    /// more than mpv initialized it. On the UI thread that ends the COM
+    /// initialization the image loader made, and releasing WIC objects
+    /// afterwards crashes fehrust on exit.
+    #[test]
+    #[ignore = "needs libmpv-2.dll"]
+    fn dropping_player_keeps_com_initialized() {
+        use windows::Win32::Foundation::S_FALSE;
+        use windows::Win32::System::Com::CoUninitialize;
+        unsafe {
+            CoInitializeEx(None, COINIT_MULTITHREADED)
+                .ok()
+                .expect("init COM")
+        };
+        let parent = hidden_window();
+        let lib = MpvLib::load_from(&mpv_dir()).expect("load libmpv");
+        let mut player = VideoPlayer::new(lib, parent).expect("create player");
+        player.set_bounds(320, 240);
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tiny.mp4");
+        player.play(&fixture);
+        run_until(&mut player, |e| {
+            e.iter().any(|e| matches!(e, VideoEvent::Started { .. }))
+        });
+        drop(player);
+        // S_FALSE: COM was still initialized on this thread.
+        let probe = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        unsafe {
+            CoUninitialize();
+            CoUninitialize();
+            let _ = DestroyWindow(parent);
+        }
+        assert_eq!(
+            probe, S_FALSE,
+            "mpv shutdown uninitialized COM on this thread"
+        );
     }
 
     #[test]
