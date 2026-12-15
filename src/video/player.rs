@@ -46,6 +46,8 @@ pub struct VideoPlayer {
     handle: *mut mpv_handle,
     child: HWND,
     started: bool,
+    /// A file is loaded (or loading) and mpv may hold it open.
+    loaded: bool,
     position: Option<f64>,
     duration: f64,
     lib: MpvLib,
@@ -123,6 +125,12 @@ fn map_event(ev: &mpv_event, error_text: &dyn Fn(c_int) -> String) -> Option<Vid
     }
 }
 
+/// True for the events after which mpv no longer holds the current file:
+/// END_FILE (any reason) is sent once the stream is closed.
+fn releases_file(event_id: c_int) -> bool {
+    matches!(event_id, MPV_EVENT_END_FILE | MPV_EVENT_SHUTDOWN)
+}
+
 impl VideoPlayer {
     pub fn new(lib: MpvLib, parent: HWND) -> Result<Self, VideoError> {
         register_child_class();
@@ -158,6 +166,7 @@ impl VideoPlayer {
             handle,
             child,
             started: false,
+            loaded: false,
             position: None,
             duration: 0.0,
             lib,
@@ -232,6 +241,7 @@ impl VideoPlayer {
     }
 
     pub fn play(&mut self, path: &Path) {
+        self.loaded = true;
         self.started = false;
         self.position = None;
         self.duration = 0.0;
@@ -245,6 +255,33 @@ impl VideoPlayer {
         self.command(&["stop"]);
         unsafe {
             let _ = ShowWindow(self.child, SW_HIDE);
+        }
+    }
+
+    /// Stops playback and waits (up to `timeout`) until mpv has closed the
+    /// file, so it can be deleted or moved. Events of the stopped file that
+    /// arrive meanwhile are discarded. Returns whether the release was seen.
+    pub fn stop_and_wait(&mut self, timeout: std::time::Duration) -> bool {
+        let was_loaded = self.loaded;
+        self.stop();
+        self.started = false;
+        self.position = None;
+        self.duration = 0.0;
+        if !was_loaded {
+            return true;
+        }
+        let deadline = std::time::Instant::now() + timeout;
+        loop {
+            let left = deadline.saturating_duration_since(std::time::Instant::now());
+            if left.is_zero() {
+                return false;
+            }
+            // SAFETY: valid handle; only the event id is read before the next call.
+            let id = unsafe { (*(self.lib.wait_event)(self.handle, left.as_secs_f64())).event_id };
+            if releases_file(id) {
+                self.loaded = false;
+                return true;
+            }
         }
     }
 
@@ -301,6 +338,13 @@ impl VideoPlayer {
             let ev = unsafe { *(self.lib.wait_event)(self.handle, 0.0) };
             match ev.event_id {
                 MPV_EVENT_NONE | MPV_EVENT_SHUTDOWN => break,
+                MPV_EVENT_END_FILE => {
+                    self.loaded = false;
+                    let lib = &self.lib;
+                    if let Some(e) = map_event(&ev, &|code| lib.error_text(code)) {
+                        out.push(e);
+                    }
+                }
                 MPV_EVENT_START_FILE => {
                     self.started = false;
                     self.position = None;
@@ -409,6 +453,20 @@ mod tests {
         );
         let mut stop = end_file(super::super::ffi::MPV_END_FILE_REASON_STOP, 0);
         assert_eq!(map_event(&end_file_event(&mut stop), &err_text), None);
+    }
+
+    #[test]
+    fn only_end_file_and_shutdown_release_the_file() {
+        assert!(releases_file(MPV_EVENT_END_FILE));
+        assert!(releases_file(MPV_EVENT_SHUTDOWN));
+        for id in [
+            MPV_EVENT_NONE,
+            MPV_EVENT_START_FILE,
+            MPV_EVENT_VIDEO_RECONFIG,
+            MPV_EVENT_PROPERTY_CHANGE,
+        ] {
+            assert!(!releases_file(id), "{id}");
+        }
     }
 
     #[test]

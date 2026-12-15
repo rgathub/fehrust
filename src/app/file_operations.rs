@@ -20,7 +20,7 @@ impl AppState {
         };
 
         // mpv holds the file open; release it before recycling or moving.
-        self.stop_video();
+        self.release_video_file();
         self.current_image = None;
         self.renderer.clear_bitmap();
 
@@ -86,7 +86,7 @@ impl AppState {
         }
 
         // mpv holds the file open; release it before recycling or moving.
-        self.stop_video();
+        self.release_video_file();
         self.current_image = None;
         self.renderer.clear_bitmap();
 

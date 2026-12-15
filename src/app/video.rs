@@ -107,6 +107,20 @@ impl AppState {
         }
     }
 
+    /// Stops playback and waits (bounded) until mpv has closed the file, so
+    /// it can be recycled or moved.
+    pub fn release_video_file(&mut self) {
+        if !self.video_active {
+            return;
+        }
+        if let Some(player) = self.player()
+            && !player.stop_and_wait(std::time::Duration::from_secs(2))
+        {
+            eprintln!("mpv did not release the file within 2 s");
+        }
+        self.stop_video();
+    }
+
     /// Destroys the mpv instance; called from WM_DESTROY.
     pub fn drop_video(&mut self) {
         self.video_active = false;
