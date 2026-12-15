@@ -1,0 +1,46 @@
+# Third-party notices
+
+fehrust itself is licensed under the MIT License (see `LICENSE`). Release
+packages also include the following third-party component.
+
+## libmpv (`libmpv-2.dll`)
+
+- Used for video playback. fehrust loads `libmpv-2.dll` at runtime from the
+  folder containing `fehrust.exe`; it is not linked into `fehrust.exe`.
+- libmpv is part of [mpv](https://mpv.io/) and is licensed under the
+  **GNU Lesser General Public License, version 2.1 or later (LGPL-2.1+)**.
+  The licence text is at <https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html>.
+- It bundles [FFmpeg](https://ffmpeg.org/) libraries (libavcodec, libavformat,
+  and others) under the **LGPL**. The DLL is built with mpv's GPL features
+  disabled (`-Dgpl=false`) and FFmpeg configured without GPL components
+  (no `--enable-gpl`), so the whole DLL is LGPL. It also contains other
+  permissively or LGPL-licensed libraries pulled in by the build.
+
+### How the DLL is built
+
+fehrust releases ship a DLL built by this project's own workflow
+(`.github/workflows/libmpv.yml`) using the files in `third_party/libmpv/`
+(Dockerfile and `build.sh`). The build uses
+[shinchiro/mpv-winbuild-cmake](https://github.com/shinchiro/mpv-winbuild-cmake)
+and the LGPL patch from [zhongfly/mpv-winbuild](https://github.com/zhongfly/mpv-winbuild),
+both MIT-licensed, at the commits pinned in `third_party/libmpv.lock`.
+The released DLL's SHA-256 is recorded there too, and the build's licence
+configuration evidence (`mpv-license-config.txt`, `ffmpeg-config.log`) is
+attached to the libmpv release it came from.
+
+### Source code
+
+The corresponding source of mpv, FFmpeg and the other libraries is available
+from their upstream repositories, at the revisions fetched by the pinned
+`mpv-winbuild-cmake` commit:
+
+- mpv: <https://github.com/mpv-player/mpv>
+- FFmpeg: <https://github.com/FFmpeg/FFmpeg>
+- Build scripts: <https://github.com/shinchiro/mpv-winbuild-cmake> and
+  <https://github.com/zhongfly/mpv-winbuild>
+
+### Replacing the DLL
+
+Because libmpv is loaded dynamically, you may replace `libmpv-2.dll` in the
+fehrust install folder with your own build of libmpv (any build exposing the
+libmpv 2.x client API). fehrust needs no other change.

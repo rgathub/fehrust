@@ -1,0 +1,11 @@
+# Pinned libmpv-2.dll shipped with fehrust releases. Read by release.yml.
+# tag/url/sha256 are filled in after the first run of the "libmpv" workflow
+# (.github/workflows/libmpv.yml); until then the release workflow fails.
+tag=PENDING_FIRST_BUILD
+url=PENDING_FIRST_BUILD
+sha256=PENDING_FIRST_BUILD
+mpv_source=https://github.com/mpv-player/mpv (revision chosen by the pinned shinchiro/mpv-winbuild-cmake commit)
+ffmpeg_source=https://github.com/FFmpeg/FFmpeg (revision chosen by the pinned shinchiro/mpv-winbuild-cmake commit)
+winbuild_cmake_commit=75033c1e5b207aee88d0c44a5839331ba64dfb5d
+zhongfly_commit=4b2acbd735cb8ed6501fdcd910e152a84221163f
+license_evidence=mpv-license-config.txt (mpv meson config, gpl disabled) and ffmpeg-config.log (no --enable-gpl) attached to the release at url; the libmpv workflow fails otherwise

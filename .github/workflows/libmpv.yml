@@ -1,0 +1,76 @@
+name: libmpv
+
+# Builds an LGPL libmpv-2.dll with third_party/libmpv/ and publishes it as a
+# prerelease. Afterwards copy the release's tag, url and sha256 into
+# third_party/libmpv.lock so release.yml ships it.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build libmpv
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build container image
+        run: docker build -t libmpv-builder third_party/libmpv
+
+      - name: Build libmpv-2.dll
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          chmod 777 "$RUNNER_TEMP/out"
+          docker volume create libmpv-work
+          docker run --rm \
+            -v libmpv-work:/work \
+            -v "$RUNNER_TEMP/out:/out" \
+            -v "$GITHUB_WORKSPACE/third_party/libmpv/build.sh:/build.sh:ro" \
+            --user root libmpv-builder \
+            bash -c 'chown builder /work && exec su builder -c "bash /build.sh"'
+
+      - name: Verify licence evidence
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/out"
+          for f in libmpv-2.dll libmpv-2.dll.sha256 mpv-license-config.txt ffmpeg-config.log; do
+            test -s "$out/$f" || { echo "::error::missing or empty $f"; exit 1; }
+          done
+          echo "--- mpv config evidence ---"
+          cat "$out/mpv-license-config.txt"
+          # mpv's meson option summary must show gpl disabled.
+          if ! grep -i -E "gpl[^a-z]*(:|=)? *(false|disabled|NO)\b" "$out/mpv-license-config.txt" >/dev/null; then
+            echo "::error::mpv meson config does not show gpl disabled"
+            exit 1
+          fi
+          if grep -i -E "gpl[^a-z]*(:|=)? *(true|enabled|YES)\b" "$out/mpv-license-config.txt" >/dev/null; then
+            echo "::error::mpv meson config shows gpl enabled"
+            exit 1
+          fi
+          # FFmpeg must not have been configured with GPL components.
+          if grep -q -- "--enable-gpl" "$out/ffmpeg-config.log"; then
+            echo "::error::FFmpeg config shows --enable-gpl"
+            exit 1
+          fi
+          grep -m1 -E "^configuration:|^# ./configure|--prefix" "$out/ffmpeg-config.log" || true
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="libmpv-$(date -u +%Y%m%d)-${{ github.run_number }}"
+          out="$RUNNER_TEMP/out"
+          gh release create "$tag" \
+            --repo "$GITHUB_REPOSITORY" \
+            --prerelease --latest=false \
+            --title "libmpv $tag (LGPL build)" \
+            --notes "LGPL libmpv-2.dll built by .github/workflows/libmpv.yml from third_party/libmpv at ${GITHUB_SHA}. SHA-256: $(cut -d' ' -f1 "$out/libmpv-2.dll.sha256")" \
+            "$out/libmpv-2.dll" "$out/libmpv-2.dll.sha256" \
+            "$out/mpv-license-config.txt" "$out/ffmpeg-config.log"
+          echo "Release tag: $tag"
+          echo "url=https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/libmpv-2.dll" >> "$GITHUB_STEP_SUMMARY"
