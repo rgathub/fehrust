@@ -99,9 +99,9 @@ pub fn create_window(
         }
 
         let style = if borderless || fullscreen {
-            WS_POPUP | WS_VISIBLE
+            WS_POPUP | WS_VISIBLE | WS_CLIPCHILDREN
         } else {
-            WS_OVERLAPPEDWINDOW | WS_VISIBLE
+            WS_OVERLAPPEDWINDOW | WS_VISIBLE | WS_CLIPCHILDREN
         };
 
         let (x, y, w, h) = if fullscreen {
@@ -174,7 +174,11 @@ pub fn toggle_fullscreen(hwnd: HWND, is_fullscreen: &mut bool, saved_rect: &mut 
     unsafe {
         if *is_fullscreen {
             // Restore
-            SetWindowLongW(hwnd, GWL_STYLE, (WS_OVERLAPPEDWINDOW | WS_VISIBLE).0 as i32);
+            SetWindowLongW(
+                hwnd,
+                GWL_STYLE,
+                (WS_OVERLAPPEDWINDOW | WS_VISIBLE | WS_CLIPCHILDREN).0 as i32,
+            );
             let _ = SetWindowPos(
                 hwnd,
                 None,
@@ -190,7 +194,11 @@ pub fn toggle_fullscreen(hwnd: HWND, is_fullscreen: &mut bool, saved_rect: &mut 
             let _ = GetWindowRect(hwnd, saved_rect);
             // Go fullscreen on the monitor where the window currently lives
             let monitor_rect = get_monitor_rect(hwnd);
-            SetWindowLongW(hwnd, GWL_STYLE, (WS_POPUP | WS_VISIBLE).0 as i32);
+            SetWindowLongW(
+                hwnd,
+                GWL_STYLE,
+                (WS_POPUP | WS_VISIBLE | WS_CLIPCHILDREN).0 as i32,
+            );
             let _ = SetWindowPos(
                 hwnd,
                 Some(HWND_TOP),
@@ -377,11 +385,17 @@ unsafe extern "system" fn wnd_proc(
             state.process_image_loads(hwnd);
             LRESULT(0)
         }
+        x if x == crate::app::WM_MPV_WAKEUP => {
+            state.handle_mpv_wakeup(hwnd);
+            LRESULT(0)
+        }
         x if x == crate::app::WM_FILE_DISCOVERED => {
             state.process_discovered_files(hwnd);
             LRESULT(0)
         }
         WM_DESTROY => {
+            // Destroy mpv (and its child window) while the main window still exists.
+            state.drop_video();
             state.stop_background_tasks();
             unsafe { PostQuitMessage(0) };
             LRESULT(0)

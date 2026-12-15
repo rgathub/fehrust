@@ -2,6 +2,14 @@ use super::*;
 
 impl AppState {
     pub fn zoom_to_fit(&mut self) {
+        if self.video_active {
+            if let Some(zoom) = self.video_fit_zoom() {
+                self.zoom = zoom;
+                self.pan_x = 0.0;
+                self.pan_y = 0.0;
+            }
+            return;
+        }
         if let Some(ref img) = self.current_image
             && self.window_width > 0
             && self.window_height > 0
@@ -40,11 +48,18 @@ impl AppState {
             return Ok(());
         }
 
-        let filename = self
-            .filelist
-            .current()
-            .map(|f| f.path.to_string_lossy().into_owned())
-            .unwrap_or_default();
+        self.apply_video_view();
+        // A status message (load error, video message) replaces the filename bar.
+        let (draw_filename, filename) = match &self.status_message {
+            Some(message) => (true, message.clone()),
+            None => (
+                self.options.draw_filename,
+                self.filelist
+                    .current()
+                    .map(|f| f.path.to_string_lossy().into_owned())
+                    .unwrap_or_default(),
+            ),
+        };
 
         let info_text = if self.options.draw_info {
             crate::overlay::build_info_string(self)
@@ -59,7 +74,7 @@ impl AppState {
             self.rotation,
             self.flip_h,
             self.flip_v,
-            self.options.draw_filename,
+            draw_filename,
             &filename,
             self.options.draw_info,
             &info_text,
@@ -88,8 +103,9 @@ impl AppState {
             self.reload_bitmap()?;
         }
 
-        // Re-fit image on resize if we're at fit-to-window zoom
-        if self.options.scale_down {
+        self.set_video_bounds();
+        // Re-fit on resize if we're at fit-to-window zoom; mpv always fits videos.
+        if self.options.scale_down || self.video_active {
             self.zoom_to_fit();
         }
 
@@ -97,6 +113,10 @@ impl AppState {
     }
 
     pub fn handle_timer(&mut self) {
+        if self.is_showing_video() {
+            // Videos advance the slideshow when they end.
+            return;
+        }
         if !self.paused && self.filelist.len() > 1 {
             let at_last = self.filelist.current_index() == self.filelist.len() - 1;
             if at_last {

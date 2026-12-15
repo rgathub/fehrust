@@ -30,7 +30,6 @@ pub const WM_REMOTE_IMAGE: u32 = WM_USER + 2;
 pub const WM_IMAGE_LOADED: u32 = WM_USER + 3;
 pub const WM_FILE_DISCOVERED: u32 = WM_USER + 4;
 /// Posted by the mpv wakeup callback; the UI thread then drains mpv events.
-#[allow(dead_code)] // handled once the player is wired into AppState
 pub const WM_MPV_WAKEUP: u32 = WM_USER + 5;
 
 type ImageLoadMessage = (u64, PathBuf, Result<DecodedImage, String>);
@@ -43,6 +42,7 @@ mod navigation;
 mod rendering;
 mod video;
 pub use modes::run;
+pub use video::{ROTATE_SAVE_MESSAGE, WALLPAPER_MESSAGE};
 
 fn slideshow_timer_ms(delay: Option<f64>) -> Option<u32> {
     let delay = delay?;
@@ -153,6 +153,15 @@ pub struct AppState {
     pub(crate) worker_handles: Vec<thread::JoinHandle<()>>,
     window_width: u32,
     window_height: u32,
+    /// Shown in the filename bar in place of the image (load errors, video messages).
+    pub status_message: Option<String>,
+    /// True while the current file is a video (whether or not mpv is available).
+    video_active: bool,
+    /// Display size of the current video, known once mpv reports it.
+    video_size: Option<(u32, u32)>,
+    last_video_view: Option<crate::video::view::VideoView>,
+    // Dropped before the loader; WM_DESTROY also resets it before the window goes.
+    video: video::VideoState,
 
     // Must stay last: fields drop in declaration order, and dropping the
     // loader uninitializes COM, which has to outlive every WIC object above.
@@ -275,6 +284,11 @@ impl AppState {
             worker_handles: Vec::new(),
             window_width: DEFAULT_WIDTH,
             window_height: DEFAULT_HEIGHT,
+            status_message: None,
+            video_active: false,
+            video_size: None,
+            last_video_view: None,
+            video: video::VideoState::Unloaded,
         })
     }
 }
@@ -469,6 +483,11 @@ pub fn run_multiwindow(options: Options) -> windows::core::Result<()> {
             worker_handles: Vec::new(),
             window_width: init_w,
             window_height: init_h,
+            status_message: None,
+            video_active: false,
+            video_size: None,
+            last_video_view: None,
+            video: video::VideoState::Unavailable(video::MULTIWINDOW_MESSAGE.to_string()),
         };
 
         let mut rect = RECT::default();

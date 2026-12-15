@@ -1,8 +1,5 @@
 //! One libmpv instance rendering into a disabled child window of the main window.
 
-// Not wired into AppState until a later task.
-#![allow(dead_code)]
-
 use std::ffi::{CString, c_char, c_int, c_void};
 use std::path::Path;
 use std::sync::Once;

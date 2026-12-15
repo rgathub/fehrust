@@ -2,6 +2,7 @@
 //!
 //! `libmpv-2.dll` is loaded with `LoadLibraryExW` from a given directory so
 //! fehrust has no link-time dependency on mpv.
+// The full client.h constant/function table is kept even where unused.
 #![allow(non_camel_case_types, dead_code)]
 
 use std::ffi::{CStr, c_char, c_int, c_void};

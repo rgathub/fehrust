@@ -1,7 +1,305 @@
 use super::*;
+use crate::config::OnLastSlide;
+use crate::video::ffi::MpvLib;
+use crate::video::player::{VideoEvent, VideoPlayer};
+use crate::video::view::VideoView;
+
+pub const MULTIWINDOW_MESSAGE: &str = "Video playback is not available in multi-window mode";
+pub const ROTATE_SAVE_MESSAGE: &str = "Rotate and save is not supported for videos";
+pub const WALLPAPER_MESSAGE: &str = "Videos cannot be set as wallpaper";
+
+/// The mpv player, created lazily when the first video is shown.
+pub enum VideoState {
+    Unloaded,
+    Unavailable(String),
+    Ready(VideoPlayer),
+}
+
+/// What a running slideshow does when the current video ends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SlideshowStep {
+    Stay,
+    Next,
+    Hold,
+    Quit,
+}
+
+pub fn slideshow_on_video_end(paused: bool, at_last: bool, on_last: OnLastSlide) -> SlideshowStep {
+    if paused {
+        return SlideshowStep::Stay;
+    }
+    if !at_last {
+        return SlideshowStep::Next;
+    }
+    match on_last {
+        OnLastSlide::Hold => SlideshowStep::Hold,
+        OnLastSlide::Quit => SlideshowStep::Quit,
+        OnLastSlide::Resume => SlideshowStep::Next,
+    }
+}
+
+/// Escapes text for an ASS event line.
+fn ass_text(text: &str) -> String {
+    text.replace('\\', "\\\\")
+        .replace('{', "\\{")
+        .replace('}', "\\}")
+        .replace('\n', "\\N")
+}
 
 impl AppState {
-    pub fn video_seek(&mut self, _seconds: f64) {}
+    fn player(&mut self) -> Option<&mut VideoPlayer> {
+        match &mut self.video {
+            VideoState::Ready(player) => Some(player),
+            _ => None,
+        }
+    }
 
-    pub fn video_toggle_mute(&mut self) {}
+    pub fn current_is_video(&self) -> bool {
+        self.filelist
+            .current()
+            .is_some_and(|file| crate::filelist::is_video_file(&file.path))
+    }
+
+    /// True while the current file is a video playing in the mpv child window.
+    pub fn is_showing_video(&self) -> bool {
+        self.video_active && matches!(self.video, VideoState::Ready(_))
+    }
+
+    /// Shows a status message: in the filename bar, and as an mpv overlay
+    /// while a video covers the client area.
+    pub fn show_message(&mut self, message: &str) {
+        self.status_message = Some(message.to_string());
+        if self.is_showing_video()
+            && let Some(player) = self.player()
+        {
+            player.set_overlay(&format!("{{\\an7\\fs24}}{}", ass_text(message)));
+        }
+        if self.hwnd != HWND::default() {
+            window::invalidate(self.hwnd);
+        }
+    }
+
+    pub fn show_video(&mut self, path: &Path) {
+        self.video_active = true;
+        self.video_size = None;
+        self.last_video_view = None;
+        if self.hwnd == HWND::default() {
+            return;
+        }
+        if matches!(self.video, VideoState::Unloaded) {
+            self.video = match MpvLib::load().and_then(|lib| VideoPlayer::new(lib, self.hwnd)) {
+                Ok(player) => VideoState::Ready(player),
+                Err(error) => VideoState::Unavailable(error.to_string()),
+            };
+        }
+        let (width, height) = (self.window_width as i32, self.window_height as i32);
+        match &mut self.video {
+            VideoState::Ready(player) => {
+                player.set_bounds(width, height);
+                player.play(path);
+                // The slideshow advances on VideoEvent::Ended instead.
+                unsafe {
+                    let _ = KillTimer(Some(self.hwnd), SLIDESHOW_TIMER_ID);
+                }
+            }
+            VideoState::Unavailable(message) => self.status_message = Some(message.clone()),
+            VideoState::Unloaded => {}
+        }
+    }
+
+    /// Destroys the mpv instance; called from WM_DESTROY.
+    pub fn drop_video(&mut self) {
+        self.video_active = false;
+        self.video = VideoState::Unloaded;
+    }
+
+    /// Stops playback (releasing the file) and hides the video window.
+    pub fn stop_video(&mut self) {
+        if !self.video_active {
+            return;
+        }
+        self.video_active = false;
+        self.video_size = None;
+        self.last_video_view = None;
+        let was_playing = if let Some(player) = self.player() {
+            player.set_overlay("");
+            player.stop();
+            true
+        } else {
+            false
+        };
+        if was_playing && self.hwnd != HWND::default() {
+            self.reset_slideshow_timer(self.hwnd);
+        }
+    }
+
+    pub fn handle_mpv_wakeup(&mut self, hwnd: HWND) {
+        let Some(player) = self.player() else {
+            return;
+        };
+        let events = player.drain_events();
+        if !self.video_active {
+            // Events from a file that was stopped.
+            return;
+        }
+        for event in events {
+            match event {
+                VideoEvent::Started { width, height } => {
+                    self.video_size = Some((width, height));
+                    self.zoom_to_fit();
+                    self.update_title();
+                    window::invalidate(hwnd);
+                }
+                VideoEvent::Time { .. } => {}
+                VideoEvent::Ended => {
+                    if slideshow_timer_ms(self.options.slideshow_delay).is_some()
+                        && self.filelist.len() > 1
+                    {
+                        let at_last = self.filelist.current_index() + 1 == self.filelist.len();
+                        let step = slideshow_on_video_end(
+                            self.paused,
+                            at_last,
+                            self.options.on_last_slide_action(),
+                        );
+                        match step {
+                            SlideshowStep::Stay => {}
+                            SlideshowStep::Hold => self.paused = true,
+                            SlideshowStep::Quit => unsafe {
+                                let _ = DestroyWindow(hwnd);
+                                return;
+                            },
+                            SlideshowStep::Next => {
+                                self.navigate_next();
+                                window::invalidate(hwnd);
+                                return;
+                            }
+                        }
+                    }
+                }
+                VideoEvent::Failed(message) => {
+                    // Hide the child and resume the slideshow timer, then show
+                    // mpv's error text in place of the image.
+                    self.stop_video();
+                    self.status_message = Some(message);
+                    window::invalidate(hwnd);
+                    return;
+                }
+            }
+        }
+    }
+
+    pub fn video_seek(&mut self, seconds: f64) {
+        if self.is_showing_video()
+            && let Some(player) = self.player()
+        {
+            player.seek(seconds);
+        }
+    }
+
+    pub fn video_toggle_mute(&mut self) {
+        if self.is_showing_video()
+            && let Some(player) = self.player()
+        {
+            player.toggle_mute();
+        }
+    }
+
+    /// `p` on a video: toggles video pause and the slideshow flag together.
+    pub fn video_toggle_pause(&mut self) {
+        let paused = !self.paused;
+        if let Some(player) = self.player() {
+            player.toggle_pause();
+            // Keep both flags in step with what mpv actually did.
+            self.paused = player.is_paused();
+        } else {
+            self.paused = paused;
+        }
+    }
+
+    /// Zoom at which mpv's own scaling shows the whole video (mpv upscales).
+    pub(super) fn video_fit_zoom(&self) -> Option<f64> {
+        let (w, h) = self.video_size?;
+        if w == 0 || h == 0 || self.window_width == 0 || self.window_height == 0 {
+            return None;
+        }
+        Some((self.window_width as f64 / w as f64).min(self.window_height as f64 / h as f64))
+    }
+
+    /// Pushes zoom/pan/rotation/flips to mpv.
+    pub(super) fn apply_video_view(&mut self) {
+        if !self.is_showing_video() {
+            return;
+        }
+        let (Some((video_w, video_h)), Some(fit_zoom)) = (self.video_size, self.video_fit_zoom())
+        else {
+            return;
+        };
+        let view = VideoView {
+            zoom: self.zoom,
+            fit_zoom,
+            pan_x: self.pan_x,
+            pan_y: self.pan_y,
+            rotation: self.rotation,
+            flip_h: self.flip_h,
+            flip_v: self.flip_v,
+            video_w,
+            video_h,
+        };
+        if self.last_video_view == Some(view) {
+            return;
+        }
+        self.last_video_view = Some(view);
+        if let Some(player) = self.player() {
+            player.apply_view(&view);
+        }
+    }
+
+    pub(super) fn set_video_bounds(&mut self) {
+        let (w, h) = (self.window_width as i32, self.window_height as i32);
+        if let Some(player) = self.player() {
+            player.set_bounds(w, h);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SlideshowStep, slideshow_on_video_end};
+    use crate::config::OnLastSlide;
+
+    #[test]
+    fn paused_slideshow_stays() {
+        assert_eq!(
+            slideshow_on_video_end(true, false, OnLastSlide::Resume),
+            SlideshowStep::Stay
+        );
+        assert_eq!(
+            slideshow_on_video_end(true, true, OnLastSlide::Quit),
+            SlideshowStep::Stay
+        );
+    }
+
+    #[test]
+    fn not_last_advances() {
+        assert_eq!(
+            slideshow_on_video_end(false, false, OnLastSlide::Hold),
+            SlideshowStep::Next
+        );
+    }
+
+    #[test]
+    fn last_follows_on_last_slide() {
+        assert_eq!(
+            slideshow_on_video_end(false, true, OnLastSlide::Hold),
+            SlideshowStep::Hold
+        );
+        assert_eq!(
+            slideshow_on_video_end(false, true, OnLastSlide::Quit),
+            SlideshowStep::Quit
+        );
+        assert_eq!(
+            slideshow_on_video_end(false, true, OnLastSlide::Resume),
+            SlideshowStep::Next
+        );
+    }
 }

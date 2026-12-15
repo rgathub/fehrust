@@ -2,6 +2,8 @@ use super::*;
 
 impl AppState {
     pub fn load_current_image(&mut self) {
+        self.stop_video();
+        self.status_message = None;
         self.pan_x = 0.0;
         self.pan_y = 0.0;
         self.rotation = 0.0;
@@ -30,6 +32,17 @@ impl AppState {
             }
 
             self.current_exif = exif_info;
+            if crate::filelist::is_video_file(&file.path) {
+                // Cancel any image decode still running for the previous file.
+                self.next_load_id = self.next_load_id.wrapping_add(1);
+                self.load_cancel.store(self.next_load_id, Ordering::Release);
+                self.current_image = None;
+                let path = file.path.clone();
+                self.show_video(&path);
+                self.refresh_watcher();
+                self.update_title();
+                return;
+            }
             self.next_load_id = self.next_load_id.wrapping_add(1);
             let load_id = self.next_load_id;
             self.load_cancel.store(load_id, Ordering::Release);
@@ -126,6 +139,7 @@ impl AppState {
                 Err(error) => {
                     eprintln!("{error}");
                     self.current_image = None;
+                    self.status_message = Some(error);
                 }
             }
             self.update_title();
@@ -258,7 +272,7 @@ impl AppState {
             if let Some(path) = current_path {
                 self.filelist.jump_to(&path.to_string_lossy());
             }
-            if self.current_image.is_none() {
+            if self.current_image.is_none() && !self.video_active {
                 self.load_current_image();
             }
             self.update_title();
@@ -295,7 +309,7 @@ impl AppState {
         if let Some(path) = current_path {
             self.filelist.jump_to(&path.to_string_lossy());
         }
-        if self.current_image.is_none() {
+        if self.current_image.is_none() && !self.video_active {
             self.load_current_image();
         }
         self.update_title();

@@ -1,8 +1,5 @@
 //! Maps fehrust's view state (zoom, pan, rotation, flips) onto mpv properties.
 
-// Not wired into the player until a later task.
-#![allow(dead_code)]
-
 /// View state of the current video, in the same units fehrust uses for images:
 /// `zoom` and `fit_zoom` are scale factors, `pan_x`/`pan_y` are screen pixels
 /// (positive moves content right/down), `rotation` is in degrees.
