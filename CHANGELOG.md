@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- The transparency checkerboard now rotates and flips with the image instead of staying in the unrotated shape.
+
 ### Added
 
 - The info overlay now sits at the bottom left, above the filename bar, for images and videos; video overlays use the same font and size as images.

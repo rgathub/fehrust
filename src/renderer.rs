@@ -223,9 +223,6 @@ impl Renderer {
                     bottom: (y + img_h) as f32,
                 };
 
-                // Draw checkerboard behind image for transparency
-                self.draw_checkerboard(rt, &dest_rect)?;
-
                 // Build combined transform (flip + rotation)
                 let needs_transform = flip_h || flip_v || rotation.abs() > 0.001;
                 if needs_transform {
@@ -257,6 +254,10 @@ impl Renderer {
 
                     rt.SetTransform(&transform);
                 }
+
+                // Checkerboard behind the image for transparency, drawn under
+                // the same flip/rotation so it covers exactly the image.
+                self.draw_checkerboard(rt, &dest_rect)?;
 
                 rt.DrawBitmap(
                     bitmap,
