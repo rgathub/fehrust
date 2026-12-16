@@ -60,6 +60,17 @@ pub fn run(options: Options) -> windows::core::Result<()> {
         .renderer
         .create_render_target(hwnd, state.window_width, state.window_height)?;
 
+    // With -r the first image waits until the whole tree has been scanned,
+    // so it is picked (and counted) from every file.
+    state.scanning = state.thumbnail_view.is_none()
+        && state.options.recursive
+        && state.options.filelist.is_none()
+        && state
+            .options
+            .files
+            .iter()
+            .any(|path| std::path::Path::new(path).is_dir());
+
     // Load first image (skip in thumbnail/index mode — thumbnails are loaded lazily)
     if state.thumbnail_view.is_none() {
         state.load_current_image();
@@ -69,8 +80,8 @@ pub fn run(options: Options) -> windows::core::Result<()> {
         }
     }
 
-    // Set up slideshow timer
-    if let Some(ms) = slideshow_timer_ms(slideshow_delay) {
+    // Set up slideshow timer (a -r scan starts it when it finishes)
+    if let Some(ms) = slideshow_timer_ms(slideshow_delay).filter(|_| !state.scanning) {
         unsafe {
             SetTimer(Some(hwnd), SLIDESHOW_TIMER_ID, ms, None);
         }

@@ -2,6 +2,11 @@ use super::*;
 
 impl AppState {
     pub fn load_current_image(&mut self) {
+        if self.scanning {
+            // The first image is picked once the -r scan has found everything.
+            self.show_scan_progress();
+            return;
+        }
         self.stop_video();
         self.video_path = None;
         self.status_message = None;
@@ -14,6 +19,8 @@ impl AppState {
         self.renderer.clear_bitmap();
         self.current_exif = None;
         self.current_caption = None;
+        self.info_output = None;
+        self.loading_path = None;
 
         if let Some(file) = self.filelist.current() {
             let exif_info = exif::read_exif(&file.path);
@@ -40,6 +47,13 @@ impl AppState {
                 self.current_image = None;
                 let path = file.path.clone();
                 self.show_video(&path);
+                if !self.is_showing_video() {
+                    // An unplayable video is shown like a broken image: the
+                    // slideshow (which an earlier image load may have
+                    // stopped) moves past it.
+                    self.reset_slideshow_timer(self.hwnd);
+                }
+                self.start_video_info();
                 self.refresh_watcher();
                 self.update_title();
                 return;
@@ -53,6 +67,15 @@ impl AppState {
             let load_cancel = Arc::clone(&self.load_cancel);
             let background_cancel = Arc::clone(&self.background_cancel);
             let metrics = self.metrics.clone();
+            let info = self.info_request();
+            self.loading_path = Some(file.path.clone());
+            if info.is_some() && self.hwnd != HWND::default() {
+                // Hold the slideshow while the command runs; it restarts when
+                // the image is shown, so a slow command never skips images.
+                unsafe {
+                    let _ = KillTimer(Some(self.hwnd), SLIDESHOW_TIMER_ID);
+                }
+            }
             let handle = thread::spawn(move || {
                 let cancelled = || {
                     background_cancel.load(Ordering::Acquire)
@@ -62,14 +85,38 @@ impl AppState {
                     return;
                 }
                 let started = std::time::Instant::now();
-                let result = ImageLoader::new()
-                    .and_then(|loader| loader.decode_pixels(&path, &cancelled))
-                    .map_err(|error| format!("Failed to load {}: {error}", path.display()));
+                // A panic must still report back: the UI waits for this result
+                // before it retries the file or restarts the slideshow.
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    ImageLoader::new()
+                        .and_then(|loader| loader.decode_pixels(&path, &cancelled))
+                        .map_err(|error| format!("Failed to load {}: {error}", path.display()))
+                }))
+                .unwrap_or_else(|_| {
+                    Err(format!(
+                        "Failed to load {}: decoder crashed",
+                        path.display()
+                    ))
+                });
                 metrics.log("image_decode", started, &format!("path={}", path.display()));
                 if cancelled() {
                     return;
                 }
-                let _ = tx.send((load_id, path, result));
+                // With --info the image waits for the command, so both appear together.
+                let info_output = match (&info, &result) {
+                    // A panic here must not stop the result being sent.
+                    (Some(info), Ok(image)) => {
+                        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                            info.run(image.width, image.height, &cancelled)
+                        }))
+                        .unwrap_or(None)
+                    }
+                    _ => None,
+                };
+                if cancelled() {
+                    return;
+                }
+                let _ = tx.send((load_id, path, result, info_output));
                 if hwnd_raw != 0 {
                     unsafe {
                         let hwnd = HWND(hwnd_raw as *mut _);
@@ -100,12 +147,19 @@ impl AppState {
     }
 
     pub fn process_image_loads(&mut self, hwnd: HWND) {
-        while let Ok((load_id, path, result)) = self.image_load_rx.try_recv() {
+        while let Ok((load_id, path, result, info_output)) = self.image_load_rx.try_recv() {
             let current_path = self.filelist.current().map(|file| file.path.clone());
             if load_id != self.next_load_id || current_path.as_ref() != Some(&path) {
                 continue;
             }
 
+            self.loading_path = None;
+            self.info_output = info_output;
+            if self.options.info.is_some() {
+                // The command may have taken seconds: count the slideshow
+                // delay from when the image is shown.
+                self.reset_slideshow_timer(hwnd);
+            }
             match result {
                 Ok(mut decoded) => {
                     let animation = decoded.animation.take();
@@ -211,21 +265,32 @@ impl AppState {
         let handle = thread::spawn(move || {
             let started = std::time::Instant::now();
             let mut item_count = 0usize;
-            for file in crate::filelist::FileList::discover_recursive(&paths) {
-                let item_started = std::time::Instant::now();
-                if cancel.load(Ordering::Acquire) {
-                    return;
-                }
-                if tx.send(file).is_err() {
-                    return;
-                }
-                item_count += 1;
-                metrics.log("recursive_discovery", item_started, "item=1");
-                unsafe {
-                    let hwnd = HWND(hwnd_raw as *mut _);
-                    let _ = PostMessageW(Some(hwnd), WM_FILE_DISCOVERED, WPARAM(0), LPARAM(0));
-                }
+            let post = || unsafe {
+                let hwnd = HWND(hwnd_raw as *mut _);
+                let _ = PostMessageW(Some(hwnd), WM_FILE_DISCOVERED, WPARAM(0), LPARAM(0));
+            };
+            let mut last_post = std::time::Instant::now();
+            // Even if the walk panics, the UI must hear that the scan ended,
+            // or it would show "Scanning..." forever.
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                crate::filelist::FileList::discover_recursive_each(&paths, &mut |file| {
+                    if cancel.load(Ordering::Acquire) || tx.send(Some(file)).is_err() {
+                        return false;
+                    }
+                    item_count += 1;
+                    // Wake the UI a few times a second, not once per file.
+                    if last_post.elapsed() >= std::time::Duration::from_millis(200) {
+                        last_post = std::time::Instant::now();
+                        post();
+                    }
+                    true
+                });
+            }));
+            if cancel.load(Ordering::Acquire) {
+                return;
             }
+            let _ = tx.send(None);
+            post();
             metrics.log(
                 "recursive_discovery_total",
                 started,
@@ -283,16 +348,34 @@ impl AppState {
 
     pub fn process_discovered_files(&mut self, hwnd: HWND) {
         let mut added = false;
-        while let Ok(file) = self.discovery_rx.try_recv() {
-            let already_present = self
-                .filelist
-                .files()
-                .iter()
-                .any(|current| current.path == file.path);
-            if !already_present && self.accepts_dimensions(&file) {
+        let mut finished = false;
+        let mut known: Option<std::collections::HashSet<PathBuf>> = None;
+        while let Ok(message) = self.discovery_rx.try_recv() {
+            let Some(file) = message else {
+                finished = true;
+                continue;
+            };
+            let known = known.get_or_insert_with(|| {
+                self.filelist
+                    .files()
+                    .iter()
+                    .map(|f| f.path.clone())
+                    .collect()
+            });
+            if !known.contains(&file.path) && self.accepts_dimensions(&file) {
+                known.insert(file.path.clone());
                 self.filelist.append(file);
                 added = true;
             }
+        }
+        if self.scanning {
+            if finished {
+                self.finish_scan(hwnd);
+            } else if added {
+                self.show_scan_progress();
+                window::invalidate(hwnd);
+            }
+            return;
         }
         if !added {
             return;
@@ -317,6 +400,35 @@ impl AppState {
         window::invalidate(hwnd);
     }
 
+    fn show_scan_progress(&mut self) {
+        self.status_message = Some(scan_progress_message(self.filelist.len()));
+    }
+
+    /// The -r scan is complete: sort or shuffle everything, show the first
+    /// image and start the slideshow.
+    pub(super) fn finish_scan(&mut self, hwnd: HWND) {
+        self.scanning = false;
+        self.status_message = None;
+        if self.options.randomize {
+            self.filelist.randomize();
+        } else {
+            self.filelist
+                .sort_by(&self.options.sort, self.options.reverse);
+        }
+        self.filelist.set_current(0);
+        if let Some(start) = self.options.start_at.clone() {
+            self.filelist.jump_to(&start);
+        }
+        if self.filelist.is_empty() {
+            self.status_message = Some("No image files found".to_string());
+        } else {
+            self.load_current_image();
+        }
+        self.reset_slideshow_timer(hwnd);
+        self.update_title();
+        window::invalidate(hwnd);
+    }
+
     fn accepts_dimensions(&self, file: &crate::filelist::FehFile) -> bool {
         let min = crate::config::Options::parse_dimension(&self.options.min_dimension);
         let max = crate::config::Options::parse_dimension(&self.options.max_dimension);
@@ -333,5 +445,159 @@ impl AppState {
             }
             Err(_) => true,
         }
+    }
+}
+
+fn scan_progress_message(found: usize) -> String {
+    let noun = if found == 1 { "file" } else { "files" };
+    format!("Scanning\u{2026} {found} {noun} found")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::Options;
+    use clap::Parser;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{VK_DELETE, VK_E, VK_RIGHT};
+
+    #[test]
+    fn first_image_waits_for_the_recursive_scan() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("top.png"), b"").unwrap();
+        std::fs::create_dir(dir.path().join("sub")).unwrap();
+        let nested = dir.path().join("sub").join("nested.png");
+        std::fs::write(&nested, b"").unwrap();
+        let options = Options::parse_from(["fehrust", "-r", dir.path().to_str().unwrap()]);
+        let mut state = AppState::new(options).unwrap();
+        assert_eq!(
+            state.filelist.len(),
+            1,
+            "only the top level is listed at start"
+        );
+        state.scanning = true;
+
+        state.load_current_image();
+        assert!(
+            !state.is_loading_current_image(),
+            "no image loads while scanning"
+        );
+        assert_eq!(
+            state.status_message.as_deref(),
+            Some("Scanning\u{2026} 1 file found")
+        );
+
+        // A batch only updates the progress.
+        state
+            .discovery_tx
+            .send(Some(crate::filelist::FehFile::new(nested.clone())))
+            .unwrap();
+        state.process_discovered_files(HWND::default());
+        assert!(state.scanning);
+        assert_eq!(
+            state.status_message.as_deref(),
+            Some("Scanning\u{2026} 2 files found")
+        );
+
+        // The end of the scan (top.png found again is not duplicated) starts
+        // loading the first image of the full, sorted list.
+        let top = dir.path().join("top.png");
+        state
+            .discovery_tx
+            .send(Some(crate::filelist::FehFile::new(top)))
+            .unwrap();
+        state.discovery_tx.send(None).unwrap();
+        state.process_discovered_files(HWND::default());
+        assert!(!state.scanning);
+        assert_eq!(state.filelist.len(), 2);
+        assert_eq!(state.filelist.current_index(), 0);
+        assert!(state.is_loading_current_image());
+        assert_eq!(state.status_message, None);
+    }
+
+    /// A state as `-r DIR` starts it: top level listed, scan running.
+    fn scanning_state(dir: &Path, extra: &[&str]) -> AppState {
+        let mut args = vec!["fehrust", "-r"];
+        args.extend_from_slice(extra);
+        args.push(dir.to_str().unwrap());
+        let mut state = AppState::new(Options::parse_from(args)).unwrap();
+        state.scanning = true;
+        state
+    }
+
+    fn finish_with(state: &mut AppState, files: &[PathBuf]) {
+        for file in files {
+            state
+                .discovery_tx
+                .send(Some(crate::filelist::FehFile::new(file.clone())))
+                .unwrap();
+        }
+        state.discovery_tx.send(None).unwrap();
+        state.process_discovered_files(HWND::default());
+        assert!(!state.scanning);
+    }
+
+    fn tree(dir: &Path, names: &[&str]) -> Vec<PathBuf> {
+        names
+            .iter()
+            .map(|name| {
+                let path = dir.join(name);
+                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                std::fs::write(&path, b"").unwrap();
+                path
+            })
+            .collect()
+    }
+
+    #[test]
+    fn scan_with_no_images_says_so() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("empty")).unwrap();
+        let mut state = scanning_state(dir.path(), &[]);
+        finish_with(&mut state, &[]);
+        assert_eq!(
+            state.status_message.as_deref(),
+            Some("No image files found")
+        );
+    }
+
+    #[test]
+    fn scan_result_is_sorted_and_honours_start_at() {
+        let dir = tempfile::tempdir().unwrap();
+        let files = tree(dir.path(), &["m.png", "sub/a.png", "sub/z.png"]);
+        let start = files[2].to_string_lossy().into_owned();
+        let mut state = scanning_state(dir.path(), &["--sort", "name", "--start-at", &start]);
+        finish_with(&mut state, &files);
+        let names: Vec<_> = state
+            .filelist
+            .files()
+            .iter()
+            .map(|f| f.name.clone())
+            .collect();
+        assert_eq!(names, ["a.png", "m.png", "z.png"]);
+        assert_eq!(state.filelist.current().unwrap().path, files[2]);
+    }
+
+    #[test]
+    fn keys_and_slideshow_do_nothing_while_scanning() {
+        let dir = tempfile::tempdir().unwrap();
+        let files = tree(dir.path(), &["a.png", "b.png", "sub/c.png"]);
+        let mut state = scanning_state(dir.path(), &["-D", "1"]);
+        let before = state.filelist.current_index();
+        // Delete-from-disk would recycle a file nobody can see.
+        crate::input::handle_key(&mut state, HWND::default(), VK_E);
+        crate::input::handle_key(&mut state, HWND::default(), VK_DELETE);
+        crate::input::handle_key(&mut state, HWND::default(), VK_RIGHT);
+        state.handle_timer();
+        assert_eq!(state.filelist.len(), 2);
+        assert_eq!(state.filelist.current_index(), before);
+        assert!(files.iter().all(|f| f.exists()));
+        finish_with(&mut state, &files);
+        assert_eq!(state.filelist.len(), 3);
+    }
+
+    #[test]
+    fn progress_message_counts_correctly() {
+        assert_eq!(scan_progress_message(1), "Scanning\u{2026} 1 file found");
+        assert_eq!(scan_progress_message(3), "Scanning\u{2026} 3 files found");
     }
 }

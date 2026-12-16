@@ -5,6 +5,11 @@ use windows::{
 
 use crate::image_loader::LoadedImage;
 
+/// Overlay font sizes and bar height in DIPs; videos use the same values.
+pub const INFO_FONT_SIZE: f32 = 13.0;
+pub const FILENAME_FONT_SIZE: f32 = 14.0;
+pub const FILENAME_BAR_HEIGHT: f32 = 24.0;
+
 pub struct Renderer {
     factory: ID2D1Factory,
     dwrite_factory: windows::Win32::Graphics::DirectWrite::IDWriteFactory,
@@ -271,9 +276,14 @@ impl Renderer {
                 self.draw_text_overlay(rt, filename, dpi_scale)?;
             }
 
-            // Draw info overlay (top-left box)
+            // Draw info overlay (bottom-left box, above the filename bar)
             if draw_info && !info_text.is_empty() {
-                self.draw_info_overlay(rt, info_text, dpi_scale)?;
+                let bar = if draw_filename && !filename.is_empty() {
+                    FILENAME_BAR_HEIGHT * dpi_scale
+                } else {
+                    0.0
+                };
+                self.draw_info_overlay(rt, info_text, dpi_scale, bar)?;
             }
 
             rt.EndDraw(None, None)?;
@@ -345,11 +355,11 @@ impl Renderer {
                 windows::Win32::Graphics::DirectWrite::DWRITE_FONT_WEIGHT_NORMAL,
                 windows::Win32::Graphics::DirectWrite::DWRITE_FONT_STYLE_NORMAL,
                 windows::Win32::Graphics::DirectWrite::DWRITE_FONT_STRETCH_NORMAL,
-                14.0 * dpi_scale,
+                FILENAME_FONT_SIZE * dpi_scale,
                 PCWSTR(w!("en-us").as_ptr()),
             )?;
 
-            let bar_height = 24.0f32 * dpi_scale;
+            let bar_height = FILENAME_BAR_HEIGHT * dpi_scale;
             let bar_y = rt_size.height - bar_height;
 
             let bg_rect = D2D_RECT_F {
@@ -384,6 +394,7 @@ impl Renderer {
         rt: &ID2D1HwndRenderTarget,
         text: &str,
         dpi_scale: f32,
+        bottom_reserved: f32,
     ) -> Result<()> {
         unsafe {
             let bg_brush = self
@@ -402,7 +413,7 @@ impl Renderer {
                 windows::Win32::Graphics::DirectWrite::DWRITE_FONT_WEIGHT_NORMAL,
                 windows::Win32::Graphics::DirectWrite::DWRITE_FONT_STYLE_NORMAL,
                 windows::Win32::Graphics::DirectWrite::DWRITE_FONT_STRETCH_NORMAL,
-                13.0 * dpi_scale,
+                INFO_FONT_SIZE * dpi_scale,
                 PCWSTR(w!("en-us").as_ptr()),
             )?;
 
@@ -424,19 +435,21 @@ impl Renderer {
             let box_width = metrics.width + padding * 2.0;
             let box_height = metrics.height + padding * 2.0;
 
+            let bottom = rt_size.height - bottom_reserved;
+            let top = (bottom - box_height).max(0.0);
             let bg_rect = D2D_RECT_F {
                 left: 0.0,
-                top: 0.0,
+                top,
                 right: box_width,
-                bottom: box_height,
+                bottom,
             };
             rt.FillRectangle(&bg_rect, bg_brush);
 
             let text_rect = D2D_RECT_F {
                 left: padding,
-                top: padding,
+                top: top + padding,
                 right: box_width - padding,
-                bottom: box_height,
+                bottom,
             };
             rt.DrawText(
                 &text_wide[..text_wide.len() - 1],

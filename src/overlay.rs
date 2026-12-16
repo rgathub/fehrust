@@ -11,6 +11,17 @@ pub fn build_info_string_without_caption(state: &AppState) -> String {
 }
 
 fn info_lines(state: &AppState, with_caption: bool) -> String {
+    // With --info the command's output replaces the built-in lines.
+    if state.options.info.is_some() && state.thumbnail_view.is_none() {
+        let mut text = state.info_output.clone().unwrap_or_default();
+        if with_caption && let Some(ref caption) = state.current_caption {
+            if !text.is_empty() {
+                text.push('\n');
+            }
+            text.push_str(&format!("Caption: {caption}"));
+        }
+        return text;
+    }
     let mut lines = Vec::new();
 
     // Mode indicator
@@ -91,19 +102,29 @@ pub fn format_time(seconds: f64) -> String {
     }
 }
 
-/// ASS events for the mpv OSD overlay: filename bottom-left, info (with
-/// caption and elapsed/total time) top-left. Empty when nothing is shown.
+/// libass sizes a font by its full line height, DirectWrite by its em; this
+/// ratio (Consolas) makes the two render at the same size.
+const ASS_SIZE_PER_EM: f32 = 1.17;
+
+/// ASS font size in overlay pixels matching a DirectWrite size in DIPs.
+fn ass_font_size(dips: f32, dpi_scale: f32) -> u32 {
+    (dips * dpi_scale * ASS_SIZE_PER_EM).round() as u32
+}
+
+/// ASS events for the mpv OSD overlay, laid out like the image overlays:
+/// info (with caption and elapsed/total time) bottom-left, above the
+/// filename. Sizes are in window pixels, so the overlay must be shown with
+/// the window's size as its resolution. Empty when nothing is shown.
 pub fn video_overlay_ass(
     filename: Option<&str>,
     caption: Option<&str>,
     info: Option<&str>,
     position: f64,
     duration: f64,
+    dpi_scale: f32,
 ) -> String {
-    let mut events = Vec::new();
-    if let Some(name) = filename {
-        events.push(format!("{{\\an1\\fs24}}{}", ass_text(name)));
-    }
+    use crate::renderer::{FILENAME_FONT_SIZE, INFO_FONT_SIZE};
+    let mut blocks = Vec::new();
     if info.is_some() || caption.is_some() {
         let mut lines = Vec::new();
         if let Some(info) = info {
@@ -118,9 +139,23 @@ pub fn video_overlay_ass(
         if let Some(caption) = caption {
             lines.push(format!("Caption: {}", ass_text(caption)));
         }
-        events.push(format!("{{\\an7\\fs24}}{}", lines.join("\\N")));
+        blocks.push(format!(
+            "{{\\fs{}}}{}",
+            ass_font_size(INFO_FONT_SIZE, dpi_scale),
+            lines.join("\\N")
+        ));
     }
-    events.join("\n")
+    if let Some(name) = filename {
+        blocks.push(format!(
+            "{{\\fs{}}}{}",
+            ass_font_size(FILENAME_FONT_SIZE, dpi_scale),
+            ass_text(name)
+        ));
+    }
+    if blocks.is_empty() {
+        return String::new();
+    }
+    format!("{{\\an1\\fnConsolas}}{}", blocks.join("\\N"))
 }
 
 fn format_file_size(bytes: u64) -> String {
@@ -148,40 +183,54 @@ mod tests {
 
     #[test]
     fn overlay_filename_only_has_no_time() {
-        let ass = video_overlay_ass(Some("clip.mp4"), None, None, 65.0, 120.0);
+        let ass = video_overlay_ass(Some("clip.mp4"), None, None, 65.0, 120.0, 1.0);
         assert!(ass.contains("clip.mp4"));
         assert!(!ass.contains("1:05"));
     }
 
     #[test]
     fn overlay_info_has_time() {
-        let ass = video_overlay_ass(None, None, Some("Zoom: 100%"), 65.4, 120.0);
+        let ass = video_overlay_ass(None, None, Some("Zoom: 100%"), 65.4, 120.0, 1.0);
         assert!(ass.contains("1:05 / 2:00"));
         assert!(ass.contains("Zoom: 100%"));
     }
 
     #[test]
     fn overlay_escapes_ass_specials() {
-        let ass = video_overlay_ass(Some("a{b}c"), None, None, 0.0, 0.0);
+        let ass = video_overlay_ass(Some("a{b}c"), None, None, 0.0, 0.0, 1.0);
         assert!(ass.contains("a\\{b\\}c"));
     }
 
     #[test]
     fn overlay_backslash_uses_word_joiner() {
-        let ass = video_overlay_ass(Some("C:\\dir\\x.mp4"), None, None, 0.0, 0.0);
+        let ass = video_overlay_ass(Some("C:\\dir\\x.mp4"), None, None, 0.0, 0.0, 1.0);
         assert!(ass.contains("C:\\\u{2060}dir\\\u{2060}x.mp4"));
         assert!(!ass.contains("\\\\"));
     }
 
     #[test]
     fn overlay_escapes_caption() {
-        let ass = video_overlay_ass(None, Some("a{b}\nc"), None, 0.0, 0.0);
+        let ass = video_overlay_ass(None, Some("a{b}\nc"), None, 0.0, 0.0, 1.0);
         assert!(ass.contains("Caption: a\\{b\\}\\Nc"));
     }
 
     #[test]
+    fn overlay_is_bottom_left_with_info_above_filename() {
+        let ass = video_overlay_ass(Some("clip.mp4"), None, Some("Zoom"), 0.0, 0.0, 1.0);
+        assert!(ass.starts_with("{\\an1\\fnConsolas}"));
+        assert!(ass.find("Zoom").unwrap() < ass.find("clip.mp4").unwrap());
+    }
+
+    #[test]
+    fn overlay_font_sizes_follow_dpi() {
+        let ass = video_overlay_ass(Some("clip.mp4"), None, Some("Zoom"), 0.0, 0.0, 2.0);
+        assert!(ass.contains(&format!("\\fs{}", ass_font_size(13.0, 2.0))));
+        assert!(ass.contains(&format!("\\fs{}", ass_font_size(14.0, 2.0))));
+    }
+
+    #[test]
     fn overlay_empty_when_nothing_shown() {
-        assert_eq!(video_overlay_ass(None, None, None, 5.0, 10.0), "");
+        assert_eq!(video_overlay_ass(None, None, None, 5.0, 10.0, 1.0), "");
     }
 
     #[test]

@@ -104,6 +104,10 @@ impl AppState {
         }
 
         self.set_video_bounds();
+        if self.video_active {
+            // The overlay is laid out in window pixels.
+            self.refresh_video_overlay();
+        }
         // Re-fit on resize if we're at fit-to-window zoom; mpv always fits videos.
         if self.options.scale_down || self.video_active {
             self.zoom_to_fit();
@@ -113,8 +117,16 @@ impl AppState {
     }
 
     pub fn handle_timer(&mut self) {
+        if self.scanning {
+            return;
+        }
         if self.is_showing_video() {
             // Videos advance the slideshow when they end.
+            return;
+        }
+        if self.is_loading_current_image() {
+            // Wait until the image (and its --info output) is on screen; the
+            // delay restarts then.
             return;
         }
         if !self.paused && self.filelist.len() > 1 {
@@ -141,6 +153,10 @@ impl AppState {
     }
 
     pub(super) fn reset_slideshow_timer(&self, hwnd: HWND) {
+        if self.scanning {
+            // finish_scan starts it, once the whole list is known.
+            return;
+        }
         if let Some(ms) = slideshow_timer_ms(self.options.slideshow_delay) {
             unsafe {
                 SetTimer(Some(hwnd), SLIDESHOW_TIMER_ID, ms, None);

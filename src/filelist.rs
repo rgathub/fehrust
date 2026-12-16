@@ -153,8 +153,19 @@ impl FileList {
     }
 
     /// Discover image files under directories without following symlinks.
+    #[cfg(test)]
     pub fn discover_recursive(paths: &[String]) -> Vec<FehFile> {
         let mut files = Vec::new();
+        Self::discover_recursive_each(paths, &mut |file| {
+            files.push(file);
+            true
+        });
+        files
+    }
+
+    /// Like [`discover_recursive`](Self::discover_recursive), but hands each
+    /// file over as soon as it is found. Stops when `found` returns false.
+    pub fn discover_recursive_each(paths: &[String], found: &mut dyn FnMut(FehFile) -> bool) {
         for path_str in paths {
             if is_remote_url(path_str) {
                 continue;
@@ -168,12 +179,14 @@ impl FileList {
                 .into_iter()
                 .filter_map(|entry| entry.ok())
             {
-                if entry.file_type().is_file() && is_listable_file(entry.path()) {
-                    files.push(FehFile::new(entry.into_path()));
+                if entry.file_type().is_file()
+                    && is_listable_file(entry.path())
+                    && !found(FehFile::new(entry.into_path()))
+                {
+                    return;
                 }
             }
         }
-        files
     }
 
     pub fn sort_by(&mut self, mode: &str, reverse: bool) {

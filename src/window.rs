@@ -142,6 +142,13 @@ pub fn create_window(
             None,
         )?;
 
+        // A borderless or fullscreen popup is not activated on its own, so
+        // keys would keep going to the window that launched fehrust.
+        if borderless || fullscreen {
+            let _ = SetForegroundWindow(hwnd);
+            let _ = SetFocus(Some(hwnd));
+        }
+
         Ok(hwnd)
     }
 }
@@ -347,6 +354,10 @@ unsafe extern "system" fn wnd_proc(
             invalidate(hwnd);
             LRESULT(0)
         }
+        x if x == filewatcher::WM_FILE_CHANGED && state.scanning => {
+            // The running -r scan will pick up the change itself.
+            LRESULT(0)
+        }
         x if x == filewatcher::WM_FILE_CHANGED => {
             // File system change detected — reload file list and current image.
             // Recursive traversal is dispatched to the existing discovery worker.
@@ -383,6 +394,10 @@ unsafe extern "system" fn wnd_proc(
         }
         x if x == crate::app::WM_IMAGE_LOADED => {
             state.process_image_loads(hwnd);
+            LRESULT(0)
+        }
+        x if x == crate::app::WM_INFO_READY => {
+            state.process_info_results(hwnd);
             LRESULT(0)
         }
         x if x == crate::app::WM_MPV_WAKEUP => {

@@ -404,9 +404,12 @@ impl VideoPlayer {
     }
 
     /// Shows `ass` as `osd-overlay` id 1 (`ass-events`); empty removes it.
-    pub fn set_overlay(&self, ass: &str) {
+    /// `size` is the window's client size: with it as the overlay's
+    /// resolution, ASS sizes and positions are in window pixels.
+    pub fn set_overlay(&self, ass: &str, size: (u32, u32)) {
         let format = if ass.is_empty() { "none" } else { "ass-events" };
-        self.command(&["osd-overlay", "1", format, ass]);
+        let (w, h) = (size.0.max(1).to_string(), size.1.max(1).to_string());
+        self.command(&["osd-overlay", "1", format, ass, &w, &h]);
     }
 
     pub fn is_paused(&self) -> bool {

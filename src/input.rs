@@ -23,6 +23,15 @@ fn shift_pressed() -> bool {
 }
 
 pub fn handle_key(state: &mut AppState, hwnd: HWND, vk: VIRTUAL_KEY) {
+    // Nothing is shown while the -r scan runs, so keys that act on "the
+    // current file" would hit a file the user cannot see. Only quitting works.
+    if state.scanning {
+        if vk == VK_ESCAPE || state.keybindings.get(&vk.0) == Some(&Action::Quit) {
+            dispatch_action(Action::Quit, state, hwnd);
+        }
+        return;
+    }
+
     // --- Thumbnail mode key handling ---
     if state.thumbnail_view.is_some() {
         handle_thumbnail_key(state, hwnd, vk);
