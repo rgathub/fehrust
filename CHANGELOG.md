@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Delete (`e`) on a network share, or anywhere without a Recycle Bin, now deletes the file permanently without Windows asking first. The prompt used to let the slideshow move on behind it.
+
 ### Added
 
 - The info overlay now sits at the bottom left, above the filename bar, for images and videos; video overlays use the same font and size as images.

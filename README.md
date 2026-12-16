@@ -159,7 +159,7 @@ fehrust -F -D 10 'C:\Photos'
 | `s` | Save a copy of the current image |
 | `w` | Set current image as desktop wallpaper |
 | `Del` | Remove image from list (not from disk) |
-| `e` | Move current image to the Recycle Bin |
+| `e` | Move current image to the Recycle Bin. Where there is none (e.g. a network share) the file is deleted permanently, without a prompt |
 | `m` | Move current image to the `--move` directory |
 | `Enter` | Execute default action (`--action`) |
 | `1`–`9` | Execute custom action (`--action1` through `--action9`) |

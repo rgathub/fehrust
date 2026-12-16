@@ -167,8 +167,8 @@ fn copy_path(path: &Path, n: u32) -> PathBuf {
 fn recycle_file(path: &Path, owner: HWND) -> std::io::Result<()> {
     use std::os::windows::ffi::OsStrExt;
     use windows::Win32::UI::Shell::{
-        FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT,
-        FOF_WANTNUKEWARNING, SHFILEOPSTRUCTW, SHFileOperationW,
+        FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, SHFILEOPSTRUCTW,
+        SHFileOperationW,
     };
     use windows::core::PCWSTR;
 
@@ -179,14 +179,10 @@ fn recycle_file(path: &Path, owner: HWND) -> std::io::Result<()> {
         hwnd: owner,
         wFunc: FO_DELETE,
         pFrom: PCWSTR(from.as_ptr()),
-        // FOF_WANTNUKEWARNING asks before deleting permanently when the file
-        // cannot go to the Recycle Bin (e.g. on a network share).
-        fFlags: (FOF_ALLOWUNDO
-            | FOF_WANTNUKEWARNING
-            | FOF_NOCONFIRMATION
-            | FOF_SILENT
-            | FOF_NOERRORUI)
-            .0 as u16,
+        // Without FOF_WANTNUKEWARNING, a file that cannot go to the Recycle
+        // Bin (e.g. on a network share) is deleted permanently without a
+        // prompt, so the slideshow is never held up by a dialog.
+        fFlags: (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI).0 as u16,
         ..Default::default()
     };
     let result = unsafe { SHFileOperationW(&mut op) };
