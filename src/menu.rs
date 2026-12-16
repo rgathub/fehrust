@@ -75,6 +75,10 @@ pub fn show_context_menu(hwnd: HWND) {
 }
 
 pub fn handle_menu_command(state: &mut AppState, hwnd: HWND, cmd: u16) {
+    // While the -r scan runs no file is shown; only Quit acts.
+    if state.scanning && cmd != IDM_QUIT {
+        return;
+    }
     match cmd {
         IDM_NEXT => {
             state.navigate_next();

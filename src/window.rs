@@ -354,6 +354,10 @@ unsafe extern "system" fn wnd_proc(
             invalidate(hwnd);
             LRESULT(0)
         }
+        x if x == filewatcher::WM_FILE_CHANGED && state.scanning => {
+            // The running -r scan will pick up the change itself.
+            LRESULT(0)
+        }
         x if x == filewatcher::WM_FILE_CHANGED => {
             // File system change detected — reload file list and current image.
             // Recursive traversal is dispatched to the existing discovery worker.
