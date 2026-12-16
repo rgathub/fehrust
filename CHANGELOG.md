@@ -9,7 +9,7 @@
 
 ### Changed
 
-- Delete (`e`) on a network share, or anywhere without a Recycle Bin, now deletes the file permanently without Windows asking first. The prompt used to let the slideshow move on behind it.
+- Delete (`e`) on a network share, which has no Recycle Bin, now deletes the file permanently without Windows asking first; local drives still ask before a permanent delete. The menu item is now "Delete File". The prompt used to let the slideshow move on behind it.
 
 ### Added
 

@@ -28,7 +28,7 @@ impl AppState {
             .trace("delete", &format!("path={}", path.display()));
         match recycle_file(&path, hwnd) {
             Ok(()) => {
-                eprintln!("Moved to Recycle Bin: {}", path.display());
+                eprintln!("Deleted: {}", path.display());
                 // Windows may have shown a prompt, during which the slideshow
                 // can move on, so the deleted file may no longer be current.
                 if !self.filelist.remove_path(&path) {
@@ -166,12 +166,45 @@ fn copy_path(path: &Path, n: u32) -> PathBuf {
 
 /// Send a file to the Recycle Bin so a delete can be undone. `owner` is
 /// disabled while Windows shows a prompt.
+/// Flags for `SHFileOperationW`. Locally, Windows asks before deleting a
+/// file permanently (too big for the Recycle Bin, a drive without one).
+/// Network shares have no Recycle Bin, so there every delete would prompt,
+/// holding up the slideshow; there the file is deleted without asking.
+fn delete_flags(network: bool) -> u16 {
+    use windows::Win32::UI::Shell::{
+        FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FOF_WANTNUKEWARNING,
+    };
+    let mut flags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI;
+    if !network {
+        flags |= FOF_WANTNUKEWARNING;
+    }
+    flags.0 as u16
+}
+
+/// Whether `path` (absolute, without `\\?\`) is on a network share: a UNC
+/// path or a mapped network drive.
+fn is_network_path(path: &Path) -> bool {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::Win32::Storage::FileSystem::GetDriveTypeW;
+    let text = path.to_string_lossy();
+    if text.starts_with("\\\\") {
+        return true;
+    }
+    let mut chars = text.chars();
+    let (Some(drive), Some(':')) = (chars.next(), chars.next()) else {
+        return false;
+    };
+    let root: Vec<u16> = std::ffi::OsStr::new(&format!("{drive}:\\"))
+        .encode_wide()
+        .chain([0])
+        .collect();
+    // DRIVE_REMOTE
+    unsafe { GetDriveTypeW(windows::core::PCWSTR(root.as_ptr())) == 4 }
+}
+
 fn recycle_file(path: &Path, owner: HWND) -> std::io::Result<()> {
     use std::os::windows::ffi::OsStrExt;
-    use windows::Win32::UI::Shell::{
-        FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, SHFILEOPSTRUCTW,
-        SHFileOperationW,
-    };
+    use windows::Win32::UI::Shell::{FO_DELETE, SHFILEOPSTRUCTW, SHFileOperationW};
     use windows::core::PCWSTR;
 
     let absolute = crate::paths::for_shell(path)?;
@@ -181,10 +214,7 @@ fn recycle_file(path: &Path, owner: HWND) -> std::io::Result<()> {
         hwnd: owner,
         wFunc: FO_DELETE,
         pFrom: PCWSTR(from.as_ptr()),
-        // Without FOF_WANTNUKEWARNING, a file that cannot go to the Recycle
-        // Bin (e.g. on a network share) is deleted permanently without a
-        // prompt, so the slideshow is never held up by a dialog.
-        fFlags: (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI).0 as u16,
+        fFlags: delete_flags(is_network_path(&absolute)),
         ..Default::default()
     };
     let result = unsafe { SHFileOperationW(&mut op) };
@@ -221,6 +251,17 @@ mod tests {
         std::fs::write(&file, b"x").unwrap();
         recycle_file(&file, HWND::default()).unwrap();
         assert!(!file.exists());
+    }
+
+    #[test]
+    fn network_paths_skip_the_permanent_delete_prompt() {
+        use windows::Win32::UI::Shell::FOF_WANTNUKEWARNING;
+        let warns = |network| delete_flags(network) & FOF_WANTNUKEWARNING.0 as u16 != 0;
+        assert!(warns(false));
+        assert!(!warns(true));
+        assert!(is_network_path(Path::new(r"\\server\share\a.jpg")));
+        assert!(!is_network_path(Path::new(r"C:\Windows\a.jpg")));
+        assert!(!is_network_path(Path::new("relative.jpg")));
     }
 
     #[test]
