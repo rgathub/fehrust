@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Deleting or leaving a video no longer flashes the image shown before the video (which may already have been deleted) before the next image appears.
+- After a delete (`e`), fehrust keeps keyboard focus; the shell's delete used to hand it to another window, so the next key went elsewhere.
+- The transparency checkerboard now rotates and flips with the image instead of staying in the unrotated shape.
+
+### Changed
+
+- Delete (`e`) on a network share, which has no Recycle Bin, now deletes the file permanently without Windows asking first; local drives still ask before a permanent delete. The menu item is now "Delete File". The prompt used to let the slideshow move on behind it.
+- Updated all Rust dependencies to their latest releases (`windows` 0.101, `walkdir` 3.1, `clap` 4.6.10, `ureq` 3.6, `kamadak-exif` 0.6.2).
+
 ### Added
 
 - The info overlay now sits at the bottom left, above the filename bar, for images and videos; video overlays use the same font and size as images.

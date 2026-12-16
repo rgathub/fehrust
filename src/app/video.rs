@@ -156,6 +156,9 @@ impl AppState {
     /// video then sets both from mpv's real pause state.
     pub fn show_video(&mut self, path: &Path) {
         self.video_active = true;
+        // The previous image would otherwise stay in fehrust's own window under
+        // the video and flash up when the video goes away (e.g. on delete).
+        self.renderer.clear_bitmap();
         self.video_path = Some(path.to_path_buf());
         self.video_position = 0.0;
         self.video_duration = 0.0;
@@ -199,6 +202,12 @@ impl AppState {
             eprintln!("mpv did not release the file within 2 s");
         }
         self.stop_video();
+        if self.hwnd != HWND::default() {
+            // Hiding mpv's window reveals fehrust's; repaint it now rather
+            // than after the delete or move (slow on a network share), so no
+            // stale frame shows in between.
+            let _ = self.paint();
+        }
     }
 
     /// Destroys the mpv instance; called from WM_DESTROY.

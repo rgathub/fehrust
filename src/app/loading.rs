@@ -2,14 +2,20 @@ use super::*;
 
 impl AppState {
     pub fn load_current_image(&mut self) {
+        if let Some(file) = self.filelist.current() {
+            self.metrics
+                .trace("load_start", format_args!("path={}", file.path.display()));
+        }
         if self.scanning {
             // The first image is picked once the -r scan has found everything.
             self.show_scan_progress();
             return;
         }
+        self.status_message = None;
+        self.current_caption = None;
+        self.info_output = None;
         self.stop_video();
         self.video_path = None;
-        self.status_message = None;
         self.pan_x = 0.0;
         self.pan_y = 0.0;
         self.rotation = 0.0;
@@ -18,8 +24,6 @@ impl AppState {
         self.stop_animation();
         self.renderer.clear_bitmap();
         self.current_exif = None;
-        self.current_caption = None;
-        self.info_output = None;
         self.loading_path = None;
 
         if let Some(file) = self.filelist.current() {
@@ -177,6 +181,8 @@ impl AppState {
                         eprintln!("Failed to create bitmap: {e}");
                     }
                     self.current_image = Some(image);
+                    self.metrics
+                        .trace("image_shown", format_args!("path={}", path.display()));
                     self.zoom_to_fit();
                     if let Some(animation) = animation {
                         self.start_animation(animation);

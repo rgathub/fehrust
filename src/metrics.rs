@@ -11,6 +11,8 @@ const DEFAULT_LOG_PATH: &str = "perf.log";
 pub struct PerformanceMetrics {
     enabled: bool,
     file: Option<Arc<Mutex<File>>>,
+    /// When fehrust started; `trace` times are measured from here.
+    started: Instant,
 }
 
 impl PerformanceMetrics {
@@ -26,12 +28,32 @@ impl PerformanceMetrics {
         } else {
             None
         };
-        Ok(Self { enabled, file })
+        Ok(Self {
+            enabled,
+            file,
+            started: Instant::now(),
+        })
+    }
+
+    /// Logs a point event (a key, a tick, an image shown) with the time since
+    /// fehrust started, so the order of what changed the screen can be read.
+    /// `detail` is only formatted when metrics are on.
+    pub fn trace(&self, operation: &str, detail: std::fmt::Arguments) {
+        if self.enabled {
+            let t = self.started.elapsed().as_millis();
+            let line = format!("[perf] operation={operation} t_ms={t} {detail}");
+            self.write(line.trim_end());
+        }
     }
 
     pub fn log(&self, operation: &str, started: Instant, detail: &str) {
         if self.enabled {
-            let event = format_event(operation, started.elapsed(), detail);
+            self.write(&format_event(operation, started.elapsed(), detail));
+        }
+    }
+
+    fn write(&self, event: &str) {
+        {
             eprintln!("{event}");
             if let Some(file) = &self.file
                 && let Ok(mut file) = file.lock()
@@ -64,7 +86,8 @@ mod tests {
         assert!(
             PerformanceMetrics {
                 enabled: true,
-                file: None
+                file: None,
+                started: Instant::now(),
             }
             .enabled
         );

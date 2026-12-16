@@ -52,7 +52,7 @@ pub fn show_context_menu(hwnd: HWND) {
             (IDM_WALLPAPER, "Set as Wallpaper\tw"),
             (0, ""),
             (IDM_DELETE_LIST, "Delete from List\tDel"),
-            (IDM_DELETE_DISK, "Move to Recycle Bin\tE"),
+            (IDM_DELETE_DISK, "Delete File\tE"),
             (IDM_MOVE, "Move to Directory\tm"),
             (IDM_QUIT, "Quit\tQ"),
         ];
