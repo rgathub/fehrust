@@ -8,6 +8,7 @@ mod filewatcher;
 mod format;
 mod http;
 mod image_loader;
+mod info_command;
 mod input;
 mod jpeg_rotate;
 mod keybindings;

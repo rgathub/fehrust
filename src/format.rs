@@ -4,7 +4,9 @@ use crate::filelist::FehFile;
 ///
 /// Supported specifiers (matching feh):
 ///   %f — full file path
+///   %F — full file path in double quotes
 ///   %n — file basename
+///   %N — file basename in double quotes
 ///   %u — current file index (1-based)
 ///   %l — total file count
 ///   %z — zoom level (e.g. "1.00")
@@ -38,6 +40,20 @@ pub fn expand_format(
                 Some('n') => {
                     if let Some(f) = file {
                         result.push_str(&f.name);
+                    }
+                }
+                Some('F') => {
+                    if let Some(f) = file {
+                        result.push('"');
+                        result.push_str(&f.path.to_string_lossy());
+                        result.push('"');
+                    }
+                }
+                Some('N') => {
+                    if let Some(f) = file {
+                        result.push('"');
+                        result.push_str(&f.name);
+                        result.push('"');
                     }
                 }
                 Some('u') => {
@@ -128,6 +144,20 @@ mod tests {
         let f = test_file();
         let result = expand_format("%n", Some(&f), 0, 1, 1.0, None, None, false);
         assert_eq!(result, "photo.jpg");
+    }
+
+    #[test]
+    fn expand_quoted_path_and_name() {
+        let f = FehFile {
+            path: PathBuf::from("C:\\a b\\c.jpg"),
+            name: "c.jpg".to_string(),
+            size: None,
+            mtime: None,
+            width: None,
+            height: None,
+        };
+        let result = expand_format("%F %N", Some(&f), 0, 1, 1.0, None, None, false);
+        assert_eq!(result, "\"C:\\a b\\c.jpg\" \"c.jpg\"");
     }
 
     #[test]
