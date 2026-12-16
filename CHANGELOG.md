@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-16
+
 ### Fixed
 
 - Deleting or leaving a video no longer flashes the image shown before the video (which may already have been deleted) before the next image appears.
