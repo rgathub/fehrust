@@ -360,8 +360,9 @@ cargo build --release
 The CLI tests cover help, version, list, and `--customlist` modes. The
 Windows-only integration tests exercise the CLI `--loadable` path with a small
 fixture and verify fixture handling, and `ui_smoke_test` opens a real window.
-The video playback tests need `libmpv-2.dll` next to the test binary and are
-marked ignored; run them with `cargo test -- --ignored`. They are run with:
+The video playback tests need libmpv and are marked ignored; point
+`FEHRUST_MPV_DIR` at the folder holding `libmpv-2.dll` and run
+`cargo test -- --ignored`. They are run with:
 
 ```powershell
 cargo test --test image_loader_test
