@@ -397,7 +397,7 @@ Releases are Windows x86_64 GitHub Releases created by `.github/workflows/releas
    git push origin main
    ```
 
-6. Make sure `third_party/libmpv.lock` points at a built libmpv. To produce one, run the manually triggered `libmpv` workflow, then copy the `tag`, `url` and `sha256` of the release it publishes into the lock file. The release workflow fails while these are still `PENDING_FIRST_BUILD`.
+6. Make sure `third_party/libmpv.lock` points at a built libmpv. To produce one, run the manually triggered `libmpv` workflow, then copy the `tag`, `url`, `sha256`, `licenses_url`, `licenses_sha256`, `source_url` and `source_sha256` from its run summary into the lock file. The release workflow fails while any of these is still `PENDING…`.
 7. Create and push an annotated `v*` tag:
 
    ```powershell

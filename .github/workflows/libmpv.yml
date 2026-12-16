@@ -1,7 +1,8 @@
 name: libmpv
 
 # Builds an LGPL libmpv-2.dll with third_party/libmpv/ and publishes it as a
-# prerelease. Afterwards copy the release's tag, url and sha256 into
+# prerelease with its licences and corresponding source. Afterwards copy the
+# values from the run summary (tag, url, sha256, licenses_*, source_*) into
 # third_party/libmpv.lock so release.yml ships it.
 
 on:

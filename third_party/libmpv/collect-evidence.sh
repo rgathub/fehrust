@@ -55,8 +55,19 @@ cat /out/versions.txt
 # following the DEPENDS lists in packages/*.cmake, plus the MinGW-w64 and GCC
 # runtimes that are linked statically.
 deps_of() {
+  local tok var
   awk '/DEPENDS/{f=1} f{print} f&&/\)/{exit}' "packages/$1.cmake" 2>/dev/null |
-    sed 's/DEPENDS//;s/[()]//g' | tr -s ' \t' '\n' | grep -E '^[a-z0-9_.+-]+$'
+    sed 's/DEPENDS//;s/[()]//g' | tr -s ' \t' '\n' |
+    while read -r tok; do
+      if [[ $tok =~ ^\$\{([A-Za-z0-9_]+)\}$ ]]; then
+        # Optional dependency set elsewhere, e.g. set(ffmpeg_uavs3d "uavs3d").
+        var=${BASH_REMATCH[1]}
+        grep -rhoE "set\($var +\"?[a-z0-9_.+-]+\"?\)" cmake packages CMakeLists.txt 2>/dev/null |
+          sed -E 's/.* +"?([^")]+)"?\)/\1/' | sort -u
+      elif [[ $tok =~ ^[a-z0-9_.+-]+$ ]]; then
+        echo "$tok"
+      fi
+    done
 }
 declare -A seen
 queue=(mpv)
@@ -67,6 +78,12 @@ while [ ${#queue[@]} -gt 0 ]; do
   for d in $(deps_of "$p"); do [ -f "packages/$d.cmake" ] && queue+=("$d"); done
 done
 [ -n "${seen[ffmpeg]:-}" ] || fail "dependency walk from mpv did not reach ffmpeg"
+# Every external library FFmpeg was configured with must be in the walk.
+for lib in $(grep -oE -- '--enable-lib[a-z0-9_]+' "$stamps/ffmpeg-prefix/src/ffmpeg-stamp/ffmpeg-configure-.cmake" | sed 's/--enable-lib//' | sort -u); do
+  case "$lib" in freetype) cand=freetype2 ;; mp3lame) cand=lame ;; *) cand=$lib ;; esac
+  [ -n "${seen[$cand]:-}" ] || [ -n "${seen[lib$cand]:-}" ] ||
+    fail "FFmpeg links lib$lib but the dependency walk has no package for it"
+done
 linked=$( (printf '%s\n' "${!seen[@]}"; echo mingw-w64; echo gcc) | sort -u)
 echo "$linked" > /out/linked-packages.txt
 echo "linked packages: $(echo "$linked" | wc -l)"
@@ -114,9 +131,10 @@ missing=()
 for pkg in $linked; do
   dir=$(pkgsrc "$pkg"); dest=/out/licenses/$pkg
   mkdir -p "$dest"
-  find "$dir" -maxdepth 2 -type f \( -iname 'COPYING*' -o -iname 'LICENSE*' -o -iname 'LICENCE*' \
+  find "$dir/" -maxdepth 2 -type f \( -iname 'COPYING*' -o -iname 'LICENSE*' -o -iname 'LICENCE*' \
          -o -iname 'COPYRIGHT*' -o -iname 'NOTICE*' -o -iname 'FTL.TXT' \) \
-       ! -path '*/.git/*' -exec cp {} "$dest/" \; 2>/dev/null
+       ! -path '*/.git/*' -printf '%P\n' 2>/dev/null |
+    while read -r f; do mkdir -p "$dest/$(dirname "$f")"; cp "$dir/$f" "$dest/$f"; done
   case "$pkg" in
     # Header-only packages carry their licence in the header comment.
     nvcodec-headers) sed -n '1,/\*\//p' "$dir/include/ffnvcodec/dynlink_cuda.h" > "$dest/LICENSE-from-header.txt" ;;
