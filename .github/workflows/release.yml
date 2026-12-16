@@ -36,40 +36,7 @@ jobs:
 
       - name: Download and verify libmpv
         shell: pwsh
-        run: |
-          $ErrorActionPreference = "Stop"
-          $lock = @{}
-          foreach ($line in Get-Content third_party/libmpv.lock) {
-            if ($line -match '^\s*([a-z0-9_]+)=(.*)$') { $lock[$Matches[1]] = $Matches[2].Trim() }
-          }
-          foreach ($key in @("url", "sha256", "licenses_url", "licenses_sha256", "source_url", "source_sha256")) {
-            if (-not $lock[$key] -or $lock[$key] -like "PENDING*") {
-              throw "third_party/libmpv.lock has no pinned libmpv ($key is a placeholder). Run the 'libmpv' workflow once, then copy the tag, url and sha256 of its release into the lock file."
-            }
-          }
-          $dll = "target/release/libmpv-2.dll"
-          Invoke-WebRequest -Uri $lock["url"] -OutFile $dll
-          $actual = (Get-FileHash $dll -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ($actual -ne $lock["sha256"].ToLowerInvariant()) {
-            Remove-Item $dll -Force
-            throw "libmpv-2.dll SHA-256 mismatch: expected $($lock['sha256']), got $actual."
-          }
-          # Licence files of the libraries bundled in the DLL -> target/release/licenses/<package>/
-          $zip = "target/release/libmpv-licenses.zip"
-          Invoke-WebRequest -Uri $lock["licenses_url"] -OutFile $zip
-          $actual = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ($actual -ne $lock["licenses_sha256"].ToLowerInvariant()) {
-            Remove-Item $zip -Force
-            throw "libmpv-licenses.zip SHA-256 mismatch: expected $($lock['licenses_sha256']), got $actual."
-          }
-          if (Test-Path target/release/licenses) { Remove-Item target/release/licenses -Recurse -Force }
-          Expand-Archive -Path $zip -DestinationPath target/release
-          # fehrust's own copies of the LGPL/GPL texts sit next to them.
-          Copy-Item licenses/*.txt target/release/licenses/
-          # The corresponding source must be published with the pinned DLL.
-          $src = Invoke-WebRequest -Uri $lock["source_url"] -Method Head
-          if ($src.StatusCode -ne 200) { throw "libmpv source archive not found at $($lock['source_url'])" }
-          if (-not (Test-Path target/release/licenses/LGPL-2.1.txt)) { throw "licenses/LGPL-2.1.txt missing" }
+        run: ./third_party/libmpv/fetch.ps1 -RequireSource
 
       - name: Run video tests against libmpv
         shell: pwsh
