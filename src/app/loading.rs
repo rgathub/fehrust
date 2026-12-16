@@ -15,6 +15,7 @@ impl AppState {
         self.current_exif = None;
         self.current_caption = None;
         self.info_output = None;
+        self.loading_path = None;
 
         if let Some(file) = self.filelist.current() {
             let exif_info = exif::read_exif(&file.path);
@@ -56,6 +57,7 @@ impl AppState {
             let background_cancel = Arc::clone(&self.background_cancel);
             let metrics = self.metrics.clone();
             let info = self.info_request();
+            self.loading_path = Some(file.path.clone());
             if info.is_some() && self.hwnd != HWND::default() {
                 // Hold the slideshow while the command runs; it restarts when
                 // the image is shown, so a slow command never skips images.
@@ -124,6 +126,7 @@ impl AppState {
                 continue;
             }
 
+            self.loading_path = None;
             self.info_output = info_output;
             if self.options.info.is_some() {
                 // The command may have taken seconds: count the slideshow

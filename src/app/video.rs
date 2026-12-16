@@ -55,6 +55,13 @@ pub fn needs_reload(
 
 impl AppState {
     pub(super) fn needs_reload_after_batch(&self) -> bool {
+        // The current image is still loading: restarting would cancel it, and
+        // with a slow --info command it might never finish.
+        if self.loading_path.is_some()
+            && self.loading_path.as_deref() == self.filelist.current().map(|f| f.path.as_path())
+        {
+            return false;
+        }
         // Thumbnail and index views skip full loads; a video starts only when
         // its tile is opened.
         if self.thumbnail_view.is_some()

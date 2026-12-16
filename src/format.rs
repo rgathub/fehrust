@@ -26,6 +26,42 @@ pub fn expand_format(
     img_height: Option<u32>,
     paused: bool,
 ) -> String {
+    expand(
+        fmt, file, index, total, zoom, img_width, img_height, paused, true,
+    )
+}
+
+/// Like [`expand_format`] but leaves backslashes alone, for command lines
+/// where they are Windows path separators (`C:\notes` must not become a
+/// newline).
+#[allow(clippy::too_many_arguments)]
+pub fn expand_command(
+    fmt: &str,
+    file: Option<&FehFile>,
+    index: usize,
+    total: usize,
+    zoom: f64,
+    img_width: Option<u32>,
+    img_height: Option<u32>,
+    paused: bool,
+) -> String {
+    expand(
+        fmt, file, index, total, zoom, img_width, img_height, paused, false,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn expand(
+    fmt: &str,
+    file: Option<&FehFile>,
+    index: usize,
+    total: usize,
+    zoom: f64,
+    img_width: Option<u32>,
+    img_height: Option<u32>,
+    paused: bool,
+    backslash_escapes: bool,
+) -> String {
     let mut result = String::with_capacity(fmt.len() * 2);
     let mut chars = fmt.chars().peekable();
 
@@ -99,7 +135,7 @@ pub fn expand_format(
                     result.push('%');
                 }
             }
-        } else if c == '\\' {
+        } else if c == '\\' && backslash_escapes {
             match chars.next() {
                 Some('n') => result.push('\n'),
                 Some(other) => {
@@ -158,6 +194,12 @@ mod tests {
         };
         let result = expand_format("%F %N", Some(&f), 0, 1, 1.0, None, None, false);
         assert_eq!(result, "\"C:\\a b\\c.jpg\" \"c.jpg\"");
+    }
+
+    #[test]
+    fn command_expansion_keeps_backslashes() {
+        let result = expand_command(r"type C:\notes\x.txt", None, 0, 1, 1.0, None, None, false);
+        assert_eq!(result, r"type C:\notes\x.txt");
     }
 
     #[test]

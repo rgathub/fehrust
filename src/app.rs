@@ -173,6 +173,8 @@ pub struct AppState {
     video_overlay_second: Option<u64>,
     /// What the `--info` command printed for the current file.
     pub info_output: Option<String>,
+    /// The image whose decode (and `--info` command) is still running.
+    loading_path: Option<PathBuf>,
     info_tx: mpsc::Sender<InfoMessage>,
     info_rx: Receiver<InfoMessage>,
     last_video_view: Option<crate::video::view::VideoView>,
@@ -309,6 +311,7 @@ impl AppState {
             video_duration: 0.0,
             video_overlay_second: None,
             info_output: None,
+            loading_path: None,
             info_tx,
             info_rx,
             last_video_view: None,
@@ -516,6 +519,7 @@ pub fn run_multiwindow(options: Options) -> windows::core::Result<()> {
             video_duration: 0.0,
             video_overlay_second: None,
             info_output: None,
+            loading_path: None,
             info_tx,
             info_rx,
             last_video_view: None,

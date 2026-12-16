@@ -12,11 +12,15 @@ pub(super) struct InfoRequest {
     total: usize,
     paused: bool,
     window: (u32, u32),
+    /// EXIF orientation turns the image a quarter turn: the shown width and
+    /// height are the decoded ones swapped.
+    quarter_turn: bool,
 }
 
 impl InfoRequest {
     /// Expands the % codes for a file of the given size (when known).
     pub(super) fn command_line(&self, size: Option<(u32, u32)>) -> String {
+        let size = size.map(|(w, h)| if self.quarter_turn { (h, w) } else { (w, h) });
         // The image is shown fitted to the window, so %z is the fit zoom.
         let zoom = match size {
             Some((w, h)) if self.window.0 > 0 && self.window.1 > 0 => transforms::fit_zoom(
@@ -27,7 +31,7 @@ impl InfoRequest {
             ),
             _ => 1.0,
         };
-        expand_format(
+        crate::format::expand_command(
             &self.template,
             Some(&self.file),
             self.index,
@@ -65,6 +69,10 @@ impl AppState {
             total: self.filelist.len(),
             paused: self.paused,
             window: (self.window_width, self.window_height),
+            quarter_turn: self
+                .current_exif
+                .as_ref()
+                .is_some_and(|exif| (5..=8).contains(&exif.orientation)),
         })
     }
 
@@ -145,6 +153,45 @@ mod tests {
         assert_eq!(crate::overlay::build_info_string(&state), "");
         state.info_output = Some("hi".into());
         assert_eq!(crate::overlay::build_info_string(&state), "hi");
+    }
+
+    #[test]
+    fn stale_image_info_is_dropped() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut state = state_with_info(dir.path(), "echo hi");
+        let path = state.filelist.current().unwrap().path.clone();
+        state.next_load_id = 5;
+        let failed = || Err::<DecodedImage, String>("not an image".into());
+        state
+            .image_load_tx
+            .send((4, path.clone(), failed(), Some("old".into())))
+            .unwrap();
+        state.process_image_loads(HWND::default());
+        assert_eq!(state.info_output, None);
+        state
+            .image_load_tx
+            .send((5, path, failed(), Some("new".into())))
+            .unwrap();
+        state.process_image_loads(HWND::default());
+        assert_eq!(state.info_output.as_deref(), Some("new"));
+    }
+
+    #[test]
+    fn batch_does_not_restart_an_image_still_loading() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut state = state_with_info(dir.path(), "echo hi");
+        assert!(state.needs_reload_after_batch());
+        state.loading_path = Some(state.filelist.current().unwrap().path.clone());
+        assert!(!state.needs_reload_after_batch());
+    }
+
+    #[test]
+    fn quarter_turn_swaps_width_and_height() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = state_with_info(dir.path(), "echo %w %h");
+        let mut request = state.info_request().unwrap();
+        request.quarter_turn = true;
+        assert_eq!(request.command_line(Some((4, 2))), "echo 2 4");
     }
 
     #[test]

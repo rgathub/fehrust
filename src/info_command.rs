@@ -15,6 +15,7 @@ const MAX_LINES: usize = 10;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
+use windows::Win32::Globalization::{CP_OEMCP, MULTI_BYTE_TO_WIDE_CHAR_FLAGS, MultiByteToWideChar};
 use windows::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
@@ -31,7 +32,7 @@ pub fn run_info_command(
 ) -> Option<String> {
     // Hand the line to cmd as written: Rust's usual quoting escapes `"` in a
     // way cmd does not understand, which would break quoted paths (%F).
-    let mut child = Command::new("cmd")
+    let mut child = Command::new(cmd_path())
         .raw_arg(format!("/D /S /C \"{command_line}\""))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -70,7 +71,35 @@ pub fn run_info_command(
     // the reader would then never see the end of the output.
     drop(job);
     let bytes = reader.join().ok()?;
-    first_lines(&String::from_utf8_lossy(&bytes))
+    first_lines(&decode_output(&bytes))
+}
+
+/// The system's cmd.exe, so a cmd.exe next to fehrust.exe is never used.
+fn cmd_path() -> std::path::PathBuf {
+    let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+    std::path::Path::new(&root).join("System32").join("cmd.exe")
+}
+
+/// cmd's built-ins write in the console (OEM) code page, not UTF-8; programs
+/// that print UTF-8 are kept as they are.
+fn decode_output(bytes: &[u8]) -> String {
+    if let Ok(text) = std::str::from_utf8(bytes) {
+        return text.to_string();
+    }
+    unsafe {
+        let len = MultiByteToWideChar(CP_OEMCP, MULTI_BYTE_TO_WIDE_CHAR_FLAGS(0), bytes, None);
+        if len <= 0 {
+            return String::from_utf8_lossy(bytes).into_owned();
+        }
+        let mut wide = vec![0u16; len as usize];
+        MultiByteToWideChar(
+            CP_OEMCP,
+            MULTI_BYTE_TO_WIDE_CHAR_FLAGS(0),
+            bytes,
+            Some(&mut wide),
+        );
+        String::from_utf16_lossy(&wide)
+    }
 }
 
 /// A job object that kills every process in it when dropped.
@@ -199,6 +228,12 @@ mod tests {
         let output = run_info_command("ping -n 30 127.0.0.1", INFO_TIMEOUT, &|| true);
         assert_eq!(output, None);
         assert!(started.elapsed() < Duration::from_secs(2));
+    }
+
+    #[test]
+    fn non_ascii_file_names_survive() {
+        let output = run("echo café").unwrap();
+        assert_eq!(output, "café");
     }
 
     #[test]
