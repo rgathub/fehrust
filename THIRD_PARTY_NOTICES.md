@@ -56,15 +56,12 @@ attached to the libmpv release it came from.
 
 ### Source code
 
-The corresponding source of mpv, FFmpeg and the other libraries is available
-from their upstream repositories, at the revisions listed in `versions.txt` on
-the libmpv release (the revisions fetched by the pinned `mpv-winbuild-cmake`
-commit):
-
-- mpv: <https://github.com/mpv-player/mpv>
-- FFmpeg: <https://github.com/FFmpeg/FFmpeg>
-- Build scripts: <https://github.com/shinchiro/mpv-winbuild-cmake> and
-  <https://github.com/zhongfly/mpv-winbuild>
+The complete corresponding source of `libmpv-2.dll` (mpv, FFmpeg and every
+library linked into it, with the build recipes and patches) is published as
+`libmpv-source.tar.xz` on the libmpv release the DLL came from; its URL and
+SHA-256 are in `third_party/libmpv.lock` (`source_url`, `source_sha256`).
+`package-revisions.txt` on the same release lists each library's exact git
+revision or archive. The list of linked libraries is `linked-packages.txt`.
 
 ### Replacing the DLL
 

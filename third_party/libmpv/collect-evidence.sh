@@ -51,34 +51,96 @@ mpvsrc=$(srcdir mpv); ffsrc=$(srcdir ffmpeg)
 } > /out/versions.txt
 cat /out/versions.txt
 
-# Licence files of every bundled library, copied from its source tree into
-# /out/licenses/<package>/ and packed as libmpv-licenses.zip (shipped by
-# release.yml in a licenses/ folder next to the DLL).
+# Packages linked into libmpv-2.dll: mpv and everything it depends on,
+# following the DEPENDS lists in packages/*.cmake, plus the MinGW-w64 and GCC
+# runtimes that are linked statically.
+deps_of() {
+  awk '/DEPENDS/{f=1} f{print} f&&/\)/{exit}' "packages/$1.cmake" 2>/dev/null |
+    sed 's/DEPENDS//;s/[()]//g' | tr -s ' \t' '\n' | grep -E '^[a-z0-9_.+-]+$'
+}
+declare -A seen
+queue=(mpv)
+while [ ${#queue[@]} -gt 0 ]; do
+  p=${queue[0]}; queue=("${queue[@]:1}")
+  [ -n "${seen[$p]:-}" ] && continue
+  seen[$p]=1
+  for d in $(deps_of "$p"); do [ -f "packages/$d.cmake" ] && queue+=("$d"); done
+done
+[ -n "${seen[ffmpeg]:-}" ] || fail "dependency walk from mpv did not reach ffmpeg"
+linked=$( (printf '%s\n' "${!seen[@]}"; echo mingw-w64; echo gcc) | sort -u)
+echo "$linked" > /out/linked-packages.txt
+echo "linked packages: $(echo "$linked" | wc -l)"
+
+pkgsrc() { # source dir of a package (src_packages/<pkg>, else its git checkout)
+  if [ -d "src_packages/$1" ]; then echo "src_packages/$1"; else srcdir "$1"; fi
+}
+
+# Exact source of every linked package: git revision, or the archive URL and
+# hash from its .cmake file.
+{
+  for pkg in $linked; do
+    dir=$(pkgsrc "$pkg")
+    if [ -n "$dir" ] && [ -e "$dir/.git" ]; then
+      echo "$pkg git $(git -C "$dir" remote get-url origin 2>/dev/null) $(git -C "$dir" rev-parse HEAD)"
+    else
+      url=$(grep -m1 -oE 'URL +[^ ]+' "packages/$pkg.cmake" 2>/dev/null | awk '{print $2}')
+      hash=$(grep -m1 -oE 'URL_HASH +[^ ]+' "packages/$pkg.cmake" 2>/dev/null | awk '{print $2}')
+      echo "$pkg archive ${url:-unknown} ${hash:-}"
+    fi
+  done
+} > /out/package-revisions.txt
+grep -q " unknown" /out/package-revisions.txt && echo "collect-evidence: note: some sources have no recorded URL (see package-revisions.txt; the source archive has them)" >&2
+
+# Corresponding source: the linked packages' source trees (without .git), the
+# build recipes, and the patches applied by build.sh, as one archive.
+srclist=()
+for pkg in $linked; do
+  dir=$(pkgsrc "$pkg")
+  [ -n "$dir" ] && [ -d "$dir" ] || fail "no source tree for linked package $pkg"
+  srclist+=("$dir")
+done
+tar --exclude=.git -cf - "${srclist[@]}" packages cmake toolchain CMakeLists.txt \
+  /out/package-revisions.txt 2>/dev/null | xz -T0 -6 > /out/libmpv-source.tar.xz \
+  || fail "cannot create libmpv-source.tar.xz"
+sha256sum /out/libmpv-source.tar.xz | cut -d' ' -f1 > /out/libmpv-source.tar.xz.sha256
+ls -l /out/libmpv-source.tar.xz
+
+# Licence files of every linked package -> /out/licenses/<package>/, packed as
+# libmpv-licenses.zip (shipped by release.yml in a licenses/ folder next to
+# the DLL). A linked package without a licence file fails the build.
 rm -rf /out/licenses
 mkdir -p /out/licenses
-for pkgdir in src_packages/*/; do
-  pkg=$(basename "$pkgdir")
-  found=0
-  while IFS= read -r f; do
-    mkdir -p "/out/licenses/$pkg"
-    cp "$f" "/out/licenses/$pkg/" && found=1
-  done < <(find "$pkgdir" -maxdepth 2 -type f \( -iname 'COPYING*' -o -iname 'LICENSE*' \
-             -o -iname 'LICENCE*' -o -iname 'NOTICE*' -o -iname 'AUTHORS*' -o -iname 'FTL.TXT' \
-             -o -iname 'LICENSE.TXT' \) ! -path '*/.git/*' 2>/dev/null)
-  # FreeType keeps its licences under docs/.
-  for f in "$pkgdir"docs/FTL.TXT "$pkgdir"docs/LICENSE.TXT "$pkgdir"docs/GPLv2.TXT; do
-    [ -f "$f" ] && { mkdir -p "/out/licenses/$pkg"; cp "$f" "/out/licenses/$pkg/"; found=1; }
-  done
-  [ "$found" = 1 ] || echo "collect-evidence: warning: no licence file found for $pkg" >&2
+missing=()
+for pkg in $linked; do
+  dir=$(pkgsrc "$pkg"); dest=/out/licenses/$pkg
+  mkdir -p "$dest"
+  find "$dir" -maxdepth 2 -type f \( -iname 'COPYING*' -o -iname 'LICENSE*' -o -iname 'LICENCE*' \
+         -o -iname 'COPYRIGHT*' -o -iname 'NOTICE*' -o -iname 'FTL.TXT' \) \
+       ! -path '*/.git/*' -exec cp {} "$dest/" \; 2>/dev/null
+  case "$pkg" in
+    # Header-only packages carry their licence in the header comment.
+    nvcodec-headers) sed -n '1,/\*\//p' "$dir/include/ffnvcodec/dynlink_cuda.h" > "$dest/LICENSE-from-header.txt" ;;
+    vapoursynth) sed -n '1,/\*\//p' "$dir/include/VapourSynth4.h" > "$dest/LICENSE-from-header.txt" ;;
+    # Opus model data, distributed under the Opus licence.
+    opus-dnn) cp "$(pkgsrc opus)"/COPYING "$dest/COPYING" ;;
+    # Sparse checkouts: the licence file is in git but not checked out.
+    angle-headers) git -C "$dir" show HEAD:LICENSE > "$dest/LICENSE" ;;
+    amf-headers) git -C "$dir" show HEAD:LICENSE.txt > "$dest/LICENSE.txt" ;;
+    # GCC source is a tarball; take the runtime library exception and its licence.
+    gcc) tar -xJf "$dir"/gcc-*.tar.xz -C "$dest" --strip-components=1 --no-wildcards-match-slash --wildcards \
+           '*/COPYING.RUNTIME' '*/COPYING3' '*/COPYING3.LIB' 2>/dev/null ;;
+  esac
+  # Packages fetched as a tarball: take the licence files from its top level.
+  if ! ls "$dest"/* >/dev/null 2>&1; then
+    for t in "$dir"/*.tar.*; do
+      [ -f "$t" ] && tar -xf "$t" -C "$dest" --strip-components=1 --no-wildcards-match-slash \
+        --wildcards '*/COPYING*' '*/LICENSE*' '*/LICENCE*' '*/COPYRIGHT*' 2>/dev/null
+    done
+  fi
+  find "$dest" -type f -empty -delete
+  ls "$dest"/* >/dev/null 2>&1 || missing+=("$pkg")
 done
-# mpv and FFmpeg must be covered even if their trees live outside src_packages.
-for pair in "mpv:$mpvsrc" "ffmpeg:$ffsrc"; do
-  name=${pair%%:*}; dir=${pair#*:}
-  mkdir -p "/out/licenses/$name"
-  find "$dir" -maxdepth 1 -type f \( -iname 'COPYING*' -o -iname 'LICENSE*' -o -iname 'Copyright' \) \
-    -exec cp {} "/out/licenses/$name/" \;
-  ls /out/licenses/"$name"/* >/dev/null 2>&1 || fail "no licence files collected for $name"
-done
+[ ${#missing[@]} -eq 0 ] || fail "no licence file for linked package(s): ${missing[*]}"
 (cd /out && rm -f libmpv-licenses.zip && python3 -m zipfile -c libmpv-licenses.zip licenses/) \
   || fail "cannot create libmpv-licenses.zip"
 sha256sum /out/libmpv-licenses.zip | cut -d' ' -f1 > /out/libmpv-licenses.zip.sha256

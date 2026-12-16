@@ -42,7 +42,7 @@ jobs:
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/out"
-          for f in libmpv-2.dll libmpv-2.dll.sha256 mpv-license-config.txt ffmpeg-config.log versions.txt libmpv-licenses.zip libmpv-licenses.zip.sha256; do
+          for f in libmpv-2.dll libmpv-2.dll.sha256 mpv-license-config.txt ffmpeg-config.log versions.txt libmpv-licenses.zip libmpv-licenses.zip.sha256 libmpv-source.tar.xz libmpv-source.tar.xz.sha256 package-revisions.txt linked-packages.txt; do
             test -s "$out/$f" || { echo "::error::missing or empty $f"; exit 1; }
           done
           echo "--- mpv config evidence ---"
@@ -80,12 +80,16 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --prerelease --latest=false \
             --title "libmpv $tag (LGPL build)" \
-            --notes "LGPL libmpv-2.dll built by .github/workflows/libmpv.yml from third_party/libmpv at ${GITHUB_SHA}. SHA-256: $(cut -d' ' -f1 "$out/libmpv-2.dll.sha256"). Licence files of the bundled libraries: libmpv-licenses.zip (SHA-256 $(cat "$out/libmpv-licenses.zip.sha256"))." \
+            --notes "LGPL libmpv-2.dll built by .github/workflows/libmpv.yml from third_party/libmpv at ${GITHUB_SHA}. SHA-256: $(cut -d' ' -f1 "$out/libmpv-2.dll.sha256"). Licence files of the bundled libraries: libmpv-licenses.zip (SHA-256 $(cat "$out/libmpv-licenses.zip.sha256")). Corresponding source of every linked library: libmpv-source.tar.xz (SHA-256 $(cat "$out/libmpv-source.tar.xz.sha256")); exact revisions in package-revisions.txt." \
             "$out/libmpv-2.dll" "$out/libmpv-2.dll.sha256" \
             "$out/libmpv-licenses.zip" "$out/libmpv-licenses.zip.sha256" \
-            "$out/mpv-license-config.txt" "$out/ffmpeg-config.log" "$out/versions.txt"
+            "$out/mpv-license-config.txt" "$out/ffmpeg-config.log" "$out/versions.txt" \
+            "$out/libmpv-source.tar.xz" "$out/libmpv-source.tar.xz.sha256" \
+            "$out/package-revisions.txt" "$out/linked-packages.txt"
           echo "Release tag: $tag"
           cat "$out/versions.txt" >> "$GITHUB_STEP_SUMMARY"
           echo "url=https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/libmpv-2.dll" >> "$GITHUB_STEP_SUMMARY"
           echo "licenses_url=https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/libmpv-licenses.zip" >> "$GITHUB_STEP_SUMMARY"
           echo "licenses_sha256=$(cat "$out/libmpv-licenses.zip.sha256")" >> "$GITHUB_STEP_SUMMARY"
+          echo "source_url=https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/libmpv-source.tar.xz" >> "$GITHUB_STEP_SUMMARY"
+          echo "source_sha256=$(cat "$out/libmpv-source.tar.xz.sha256")" >> "$GITHUB_STEP_SUMMARY"
