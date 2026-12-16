@@ -16,6 +16,7 @@ A fast, keyboard-driven image viewer for **Windows**, inspired by [feh](https://
 - **HTTP/HTTPS** image fetching with local caching
 - **File watching** for auto-reload on changes
 - **Custom actions** — run shell commands with format string expansion
+- **Info command overlay** — `--info CMD` shows a command's output for each file, like feh
 
 ## Installation
 
@@ -74,7 +75,7 @@ fehrust --multiwindow *.jpg
 # List image info without opening a window
 fehrust -L C:\Photos
 
-# Set wallpaper (fit mode)
+# Set wallpaper (fill mode)
 fehrust --wallpaper-mode fill photo.jpg
 # Then press 'w' in the viewer
 
@@ -138,7 +139,7 @@ fehrust -F -D 10 'C:\Photos'
 | Key | Action |
 |-----|--------|
 | `d` | Toggle filename overlay |
-| `i` | Toggle info overlay (EXIF, dimensions, etc.) |
+| `i` | Toggle info overlay (EXIF, dimensions, etc.), shown at the bottom left above the filename bar |
 | `x` / `F11` | Toggle fullscreen |
 
 ### Modes
@@ -156,7 +157,7 @@ fehrust -F -D 10 'C:\Photos'
 | `p` | Pause/resume video or slideshow |
 | `[` / `]` | Seek video back / forward 5 seconds |
 | `u` | Mute/unmute video |
-| `s` | Save a copy of the current image |
+| `s` | Save a copy of the current image as `<name>_copy.<ext>` (`_copy2`, … if taken; never overwrites) |
 | `w` | Set current image as desktop wallpaper |
 | `Del` | Remove image from list (not from disk) |
 | `e` | Delete the current file: to the Recycle Bin where possible. On a network share (no Recycle Bin) it is deleted permanently without a prompt; on a local drive Windows asks first if the file can't go to the Recycle Bin |
@@ -211,7 +212,7 @@ multi-window mode.
 
 | Flag | Description |
 |------|-------------|
-| `-r`, `--recursive` | Recurse into directories |
+| `-r`, `--recursive` | Recurse into directories. Every subfolder is scanned before the first image is shown ("Scanning… N files found" meanwhile), so sorting, `-z` shuffling, `--start-at` and the slideshow cover all files |
 | `-S`, `--sort MODE` | Sort: name, filename, dirname, mtime, size, width, height, pixels, format, none |
 | `-n`, `--reverse` | Reverse sort order |
 | `-z`, `--randomize` | Randomize file list |
@@ -254,7 +255,7 @@ multi-window mode.
 |------|-------------|
 | `-q`, `--quiet` | Suppress non-error output |
 | `--verbose` | Verbose output |
-| `--performance-metrics` | Log image loading, network, discovery, and rendering timings to stderr and append them to `perf.log` |
+| `--performance-metrics` | Log image loading, network, discovery, and rendering timings, plus each key, slideshow tick, delete and image shown (with time since start), to stderr and append them to `perf.log` |
 
 ## Format Strings
 
@@ -275,6 +276,10 @@ specifiers:
 | `%s` | File size (bytes) |
 | `%v` | fehrust version |
 | `%a` | Playing/paused status |
+| `%%` | A literal `%` |
+
+In `--title`, `--list-format` and `--customlist`, `\n` is a line break; `--info` commands keep
+backslashes as written.
 
 With `--info`, `cmd` still expands `%NAME%` inside quotes, so a file name
 containing such a pair (e.g. `50%PATH%.jpg`) reaches the command altered.
@@ -289,6 +294,9 @@ src/
 ├── main.rs           Entry point, CLI parsing, mode dispatch
 ├── animation.rs      GIF frame compositing and playback timing
 ├── app.rs            Application state, message loop orchestrator
+├── app/              AppState split by concern: loading (decode, --info, -r scan),
+│                     navigation, rendering, modes, file operations, animation,
+│                     video, info
 ├── window.rs         Win32 window creation, WndProc, fullscreen, DPI
 ├── renderer.rs       Direct2D rendering pipeline, text overlays
 ├── image_loader.rs   WIC image loading, saving, format conversion
@@ -304,6 +312,9 @@ src/
 ├── transforms.rs     Zoom/pan math helpers
 ├── wallpaper.rs      Desktop wallpaper setting via Win32 registry + API
 ├── actions.rs        Custom shell command execution
+├── info_command.rs   --info command runner (cmd, job object, timeout, output cap)
+├── metrics.rs        --performance-metrics timing log
+├── video/            libmpv playback: DLL loading (ffi), player, zoom/rotate view
 ├── filewatcher.rs    Directory change notification (Win32)
 ├── http.rs           HTTP/HTTPS image fetching with temp-file caching
 ├── jpeg_rotate.rs    Rotate-and-save (EXIF orientation or WIC re-encode)
@@ -333,8 +344,8 @@ Run these commands from the repository root on Windows:
 # Check formatting
 cargo fmt -- --check
 
-# Run lint checks
-cargo clippy -- -D warnings
+# Run lint checks (as CI does)
+cargo clippy --all-targets -- -D warnings
 
 # Run the complete test suite
 cargo test
@@ -348,7 +359,9 @@ cargo build --release
 
 The CLI tests cover help, version, list, and `--customlist` modes. The
 Windows-only integration tests exercise the CLI `--loadable` path with a small
-fixture and verify fixture handling. They are run with:
+fixture and verify fixture handling, and `ui_smoke_test` opens a real window.
+The video playback tests need `libmpv-2.dll` next to the test binary and are
+marked ignored; run them with `cargo test -- --ignored`. They are run with:
 
 ```powershell
 cargo test --test image_loader_test
