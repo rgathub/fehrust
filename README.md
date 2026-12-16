@@ -202,6 +202,7 @@ multi-window mode.
 | `-x`, `--borderless` | Borderless window |
 | `-d`, `--draw-filename` | Show filename overlay |
 | `--draw-info` | Show info overlay on start |
+| `--info CMD` | Run `CMD` through `cmd` for each file and show its output (first 10 lines) in the info overlay, like feh. The image waits for the command; a command still running after 5 seconds is stopped. Implies `--draw-info`; `i` toggles it |
 | `-Y`, `--hide-pointer` | Hide mouse cursor |
 | `--zoom LEVEL` | Default zoom (percent, "max", or "fill") |
 | `-^`, `--title FORMAT` | Window title format string |
@@ -257,13 +258,15 @@ multi-window mode.
 
 ## Format Strings
 
-`--title`, `--list-format`, and `--customlist` support these format
+`--title`, `--list-format`, `--customlist`, and `--info` support these format
 specifiers:
 
 | Specifier | Expands to |
 |-----------|------------|
 | `%f` | Full file path |
 | `%n` | File name only |
+| `%F` | Full file path in double quotes (safe to pass to `--info` commands) |
+| `%N` | File name in double quotes |
 | `%u` | Current index (1-based) |
 | `%l` | Total file count |
 | `%w` | Image width (pixels) |
