@@ -55,6 +55,16 @@ pub fn needs_reload(
 
 impl AppState {
     pub(super) fn needs_reload_after_batch(&self) -> bool {
+        // Thumbnail and index views skip full loads; a video starts only when
+        // its tile is opened.
+        if self.thumbnail_view.is_some()
+            && self
+                .filelist
+                .current()
+                .is_some_and(|f| crate::filelist::is_video_file(&f.path))
+        {
+            return false;
+        }
         needs_reload(
             self.current_image.is_some(),
             self.video_active,
@@ -300,6 +310,14 @@ impl AppState {
     /// Zoom at which mpv's own scaling shows the whole video (mpv upscales).
     pub(super) fn video_fit_zoom(&self) -> Option<f64> {
         let (w, h) = self.video_size?;
+        // mpv fits the rotated video, so on its side width and height swap.
+        let (w, h) =
+            if crate::video::view::is_quarter_turn(crate::video::view::mpv_rotation(self.rotation))
+            {
+                (h, w)
+            } else {
+                (w, h)
+            };
         if w == 0 || h == 0 || self.window_width == 0 || self.window_height == 0 {
             return None;
         }

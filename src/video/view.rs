@@ -16,6 +16,17 @@ pub struct VideoView {
     pub video_h: u32,
 }
 
+/// `rotation` as mpv's `video-rotate` accepts it: whole degrees in 0..=359.
+pub fn mpv_rotation(rotation: f64) -> f64 {
+    rotation.round().rem_euclid(360.0)
+}
+
+/// Whether a rotation (as from `mpv_rotation`) turns the video on its side,
+/// swapping its displayed width and height.
+pub fn is_quarter_turn(rotation: f64) -> bool {
+    rotation == 90.0 || rotation == 270.0
+}
+
 impl VideoView {
     /// Properties to set on mpv, in order: `video-zoom`, `video-pan-x`,
     /// `video-pan-y`, `video-rotate`, `vf`.
@@ -31,8 +42,9 @@ impl VideoView {
         } else {
             0.0
         };
-        let rotation = self.rotation.rem_euclid(360.0);
-        let quarter = (rotation - 90.0).abs() < 0.5 || (rotation - 270.0).abs() < 0.5;
+        // mpv's video-rotate takes whole degrees 0..=359.
+        let rotation = mpv_rotation(self.rotation);
+        let quarter = is_quarter_turn(rotation);
         let (disp_w, disp_h) = if quarter {
             (self.video_h, self.video_w)
         } else {
@@ -67,6 +79,34 @@ fn num(v: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rotation_is_rounded_to_whole_degrees_for_mpv() {
+        assert_eq!(mpv_rotation(0.5), 1.0);
+        assert_eq!(mpv_rotation(89.6), 90.0);
+        assert_eq!(mpv_rotation(359.6), 0.0);
+        assert_eq!(mpv_rotation(-90.0), 270.0);
+        assert!(is_quarter_turn(mpv_rotation(270.2)));
+        assert!(!is_quarter_turn(mpv_rotation(45.0)));
+    }
+
+    #[test]
+    fn half_degree_rotation_is_sent_as_integer() {
+        let view = VideoView {
+            zoom: 1.0,
+            fit_zoom: 1.0,
+            pan_x: 0.0,
+            pan_y: 0.0,
+            rotation: 12.5,
+            flip_h: false,
+            flip_v: false,
+            video_w: 160,
+            video_h: 90,
+        };
+        let props = view.mpv_properties();
+        let rotate = props.iter().find(|(k, _)| *k == "video-rotate").unwrap();
+        assert_eq!(rotate.1, "13");
+    }
 
     fn view() -> VideoView {
         VideoView {

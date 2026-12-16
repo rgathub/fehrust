@@ -88,6 +88,8 @@ jobs:
             "$out/libmpv-source.tar.xz" "$out/libmpv-source.tar.xz.sha256" \
             "$out/package-revisions.txt" "$out/linked-packages.txt"
           echo "Release tag: $tag"
+          echo "tag=$tag" >> "$GITHUB_STEP_SUMMARY"
+          echo "sha256=$(cut -d' ' -f1 "$out/libmpv-2.dll.sha256")" >> "$GITHUB_STEP_SUMMARY"
           cat "$out/versions.txt" >> "$GITHUB_STEP_SUMMARY"
           echo "url=https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/libmpv-2.dll" >> "$GITHUB_STEP_SUMMARY"
           echo "licenses_url=https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/libmpv-licenses.zip" >> "$GITHUB_STEP_SUMMARY"

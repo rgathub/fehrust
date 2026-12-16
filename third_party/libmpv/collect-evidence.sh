@@ -116,7 +116,13 @@ for pkg in $linked; do
   [ -n "$dir" ] && [ -d "$dir" ] || fail "no source tree for linked package $pkg"
   srclist+=("$dir")
 done
-tar --exclude=.git -cf - "${srclist[@]}" packages cmake toolchain CMakeLists.txt \
+# The whole (patched) mpv-winbuild-cmake build system: CMakeLists.txt, the
+# *.in templates it configures, cmake/, packages/, toolchain/ and scripts.
+buildsys=()
+for entry in * .[!.]*; do
+  case "$entry" in .git|build64|src_packages|'.[!.]*') ;; *) [ -e "$entry" ] && buildsys+=("$entry") ;; esac
+done
+tar --exclude=.git -cf - "${srclist[@]}" "${buildsys[@]}" \
   /out/package-revisions.txt 2>/dev/null | xz -T0 -6 > /out/libmpv-source.tar.xz \
   || fail "cannot create libmpv-source.tar.xz"
 sha256sum /out/libmpv-source.tar.xz | cut -d' ' -f1 > /out/libmpv-source.tar.xz.sha256
