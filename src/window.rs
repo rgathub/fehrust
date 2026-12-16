@@ -144,8 +144,10 @@ pub fn create_window(
 
         // A borderless or fullscreen popup is not activated on its own, so
         // keys would keep going to the window that launched fehrust.
-        let _ = SetForegroundWindow(hwnd);
-        let _ = SetFocus(Some(hwnd));
+        if borderless || fullscreen {
+            let _ = SetForegroundWindow(hwnd);
+            let _ = SetFocus(Some(hwnd));
+        }
 
         Ok(hwnd)
     }

@@ -89,8 +89,13 @@ fn cmd_path() -> std::path::PathBuf {
 /// cmd's built-ins write in the console (OEM) code page, not UTF-8; programs
 /// that print UTF-8 are kept as they are.
 fn decode_output(bytes: &[u8]) -> String {
-    if let Ok(text) = std::str::from_utf8(bytes) {
-        return text.to_string();
+    match std::str::from_utf8(bytes) {
+        Ok(text) => return text.to_string(),
+        // Valid UTF-8 cut mid-character by the output cap: keep the whole part.
+        Err(error) if error.error_len().is_none() => {
+            return String::from_utf8_lossy(&bytes[..error.valid_up_to()]).into_owned();
+        }
+        Err(_) => {}
     }
     unsafe {
         let len = MultiByteToWideChar(CP_OEMCP, MULTI_BYTE_TO_WIDE_CHAR_FLAGS(0), bytes, None);
@@ -255,6 +260,13 @@ mod tests {
         let output = run("for /l %i in (1,1,100000) do @echo line %i").unwrap();
         assert_eq!(output.lines().count(), 10);
         assert!(started.elapsed() < INFO_TIMEOUT + Duration::from_secs(1));
+    }
+
+    #[test]
+    fn utf8_cut_by_the_cap_keeps_its_characters() {
+        // "café é" with the last character's second byte cut off.
+        let bytes = "café é".as_bytes();
+        assert_eq!(decode_output(&bytes[..bytes.len() - 1]), "café ");
     }
 
     #[test]

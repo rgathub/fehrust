@@ -42,6 +42,12 @@ impl AppState {
                 self.current_image = None;
                 let path = file.path.clone();
                 self.show_video(&path);
+                if !self.is_showing_video() {
+                    // An unplayable video is shown like a broken image: the
+                    // slideshow (which an earlier image load may have
+                    // stopped) moves past it.
+                    self.reset_slideshow_timer(self.hwnd);
+                }
                 self.start_video_info();
                 self.refresh_watcher();
                 self.update_title();
@@ -93,7 +99,13 @@ impl AppState {
                 }
                 // With --info the image waits for the command, so both appear together.
                 let info_output = match (&info, &result) {
-                    (Some(info), Ok(image)) => info.run(image.width, image.height, &cancelled),
+                    // A panic here must not stop the result being sent.
+                    (Some(info), Ok(image)) => {
+                        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                            info.run(image.width, image.height, &cancelled)
+                        }))
+                        .unwrap_or(None)
+                    }
                     _ => None,
                 };
                 if cancelled() {
