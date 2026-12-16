@@ -22,8 +22,13 @@ use windows::Win32::System::JobObjects::{
 };
 
 /// Runs `command_line` through `cmd` and returns the first lines it printed
-/// to stdout, or `None` when it could not start, timed out or printed nothing.
-pub fn run_info_command(command_line: &str, timeout: Duration) -> Option<String> {
+/// to stdout, or `None` when it could not start, timed out, was cancelled or
+/// printed nothing. `cancelled` is polled while the command runs.
+pub fn run_info_command(
+    command_line: &str,
+    timeout: Duration,
+    cancelled: &dyn Fn() -> bool,
+) -> Option<String> {
     // Hand the line to cmd as written: Rust's usual quoting escapes `"` in a
     // way cmd does not understand, which would break quoted paths (%F).
     let mut child = Command::new("cmd")
@@ -48,7 +53,7 @@ pub fn run_info_command(command_line: &str, timeout: Duration) -> Option<String>
     loop {
         match child.try_wait() {
             Ok(Some(_)) => break,
-            Ok(None) if started.elapsed() < timeout => {
+            Ok(None) if started.elapsed() < timeout && !cancelled() => {
                 std::thread::sleep(Duration::from_millis(10));
             }
             _ => {
@@ -61,6 +66,9 @@ pub fn run_info_command(command_line: &str, timeout: Duration) -> Option<String>
         }
     }
 
+    // Stop anything the command left running: it may hold stdout open, and
+    // the reader would then never see the end of the output.
+    drop(job);
     let bytes = reader.join().ok()?;
     first_lines(&String::from_utf8_lossy(&bytes))
 }
@@ -121,7 +129,7 @@ mod tests {
     use super::*;
 
     fn run(command: &str) -> Option<String> {
-        run_info_command(command, INFO_TIMEOUT)
+        run_info_command(command, INFO_TIMEOUT, &|| false)
     }
 
     #[test]
@@ -154,7 +162,7 @@ mod tests {
     #[test]
     fn slow_command_is_stopped_at_timeout() {
         let started = Instant::now();
-        let output = run_info_command("ping -n 30 127.0.0.1", Duration::from_secs(1));
+        let output = run_info_command("ping -n 30 127.0.0.1", Duration::from_secs(1), &|| false);
         assert_eq!(output, None);
         assert!(started.elapsed() < Duration::from_secs(3));
     }
@@ -168,9 +176,29 @@ mod tests {
             r#"start /b cmd /c "ping -n 3 127.0.0.1 >nul & echo late > "{}"" & ping -n 30 127.0.0.1 >nul"#,
             marker.display()
         );
-        assert_eq!(run_info_command(&command, Duration::from_millis(500)), None);
+        assert_eq!(
+            run_info_command(&command, Duration::from_millis(500), &|| false),
+            None
+        );
         std::thread::sleep(Duration::from_secs(4));
         assert!(!marker.exists(), "background process outlived the timeout");
+    }
+
+    #[test]
+    fn background_process_holding_output_does_not_block() {
+        let started = Instant::now();
+        // The silent ping still inherits the output pipe and keeps it open.
+        let output = run("start /b ping -n 30 127.0.0.1 >nul & echo done");
+        assert_eq!(output.as_deref(), Some("done"));
+        assert!(started.elapsed() < Duration::from_secs(3));
+    }
+
+    #[test]
+    fn cancelled_command_stops_early() {
+        let started = Instant::now();
+        let output = run_info_command("ping -n 30 127.0.0.1", INFO_TIMEOUT, &|| true);
+        assert_eq!(output, None);
+        assert!(started.elapsed() < Duration::from_secs(2));
     }
 
     #[test]

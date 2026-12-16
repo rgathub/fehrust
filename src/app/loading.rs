@@ -56,6 +56,13 @@ impl AppState {
             let background_cancel = Arc::clone(&self.background_cancel);
             let metrics = self.metrics.clone();
             let info = self.info_request();
+            if info.is_some() && self.hwnd != HWND::default() {
+                // Hold the slideshow while the command runs; it restarts when
+                // the image is shown, so a slow command never skips images.
+                unsafe {
+                    let _ = KillTimer(Some(self.hwnd), SLIDESHOW_TIMER_ID);
+                }
+            }
             let handle = thread::spawn(move || {
                 let cancelled = || {
                     background_cancel.load(Ordering::Acquire)
@@ -74,7 +81,7 @@ impl AppState {
                 }
                 // With --info the image waits for the command, so both appear together.
                 let info_output = match (&info, &result) {
-                    (Some(info), Ok(image)) => info.run(image.width, image.height),
+                    (Some(info), Ok(image)) => info.run(image.width, image.height, &cancelled),
                     _ => None,
                 };
                 if cancelled() {

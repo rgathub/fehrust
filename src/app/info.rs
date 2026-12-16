@@ -39,8 +39,17 @@ impl InfoRequest {
         )
     }
 
-    pub(super) fn run(&self, width: u32, height: u32) -> Option<String> {
-        run_info_command(&self.command_line(Some((width, height))), INFO_TIMEOUT)
+    pub(super) fn run(
+        &self,
+        width: u32,
+        height: u32,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Option<String> {
+        run_info_command(
+            &self.command_line(Some((width, height))),
+            INFO_TIMEOUT,
+            cancelled,
+        )
     }
 }
 
@@ -67,8 +76,14 @@ impl AppState {
         let load_id = self.next_load_id;
         let tx = self.info_tx.clone();
         let hwnd_raw = self.hwnd.0 as isize;
+        let load_cancel = Arc::clone(&self.load_cancel);
+        let background_cancel = Arc::clone(&self.background_cancel);
         let handle = thread::spawn(move || {
-            let output = run_info_command(&request.command_line(None), INFO_TIMEOUT);
+            let cancelled = || {
+                background_cancel.load(Ordering::Acquire)
+                    || load_cancel.load(Ordering::Acquire) != load_id
+            };
+            let output = run_info_command(&request.command_line(None), INFO_TIMEOUT, &cancelled);
             let _ = tx.send((load_id, output));
             if hwnd_raw != 0 {
                 unsafe {

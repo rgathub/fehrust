@@ -276,6 +276,9 @@ specifiers:
 | `%v` | fehrust version |
 | `%a` | Playing/paused status |
 
+With `--info`, `cmd` still expands `%NAME%` inside quotes, so a file name
+containing such a pair (e.g. `50%PATH%.jpg`) reaches the command altered.
+
 Custom actions use a smaller expansion set: `%f` (full path), `%n` (file
 name), `%u` (1-based index), `%l` (total count), and `%%` (literal percent).
 
