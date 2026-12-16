@@ -41,8 +41,8 @@ impl AppState {
                 self.load_cancel.store(self.next_load_id, Ordering::Release);
                 self.current_image = None;
                 let path = file.path.clone();
-                self.start_video_info();
                 self.show_video(&path);
+                self.start_video_info();
                 self.refresh_watcher();
                 self.update_title();
                 return;
@@ -74,9 +74,19 @@ impl AppState {
                     return;
                 }
                 let started = std::time::Instant::now();
-                let result = ImageLoader::new()
-                    .and_then(|loader| loader.decode_pixels(&path, &cancelled))
-                    .map_err(|error| format!("Failed to load {}: {error}", path.display()));
+                // A panic must still report back: the UI waits for this result
+                // before it retries the file or restarts the slideshow.
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    ImageLoader::new()
+                        .and_then(|loader| loader.decode_pixels(&path, &cancelled))
+                        .map_err(|error| format!("Failed to load {}: {error}", path.display()))
+                }))
+                .unwrap_or_else(|_| {
+                    Err(format!(
+                        "Failed to load {}: decoder crashed",
+                        path.display()
+                    ))
+                });
                 metrics.log("image_decode", started, &format!("path={}", path.display()));
                 if cancelled() {
                     return;

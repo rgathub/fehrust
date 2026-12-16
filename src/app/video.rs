@@ -57,9 +57,7 @@ impl AppState {
     pub(super) fn needs_reload_after_batch(&self) -> bool {
         // The current image is still loading: restarting would cancel it, and
         // with a slow --info command it might never finish.
-        if self.loading_path.is_some()
-            && self.loading_path.as_deref() == self.filelist.current().map(|f| f.path.as_path())
-        {
+        if self.is_loading_current_image() {
             return false;
         }
         // Thumbnail and index views skip full loads; a video starts only when
@@ -94,6 +92,12 @@ impl AppState {
     }
 
     /// True while the current file is a video playing in the mpv child window.
+    /// The current image's decode (and `--info` command) is still running.
+    pub(super) fn is_loading_current_image(&self) -> bool {
+        self.loading_path.is_some()
+            && self.loading_path.as_deref() == self.filelist.current().map(|f| f.path.as_path())
+    }
+
     pub fn is_showing_video(&self) -> bool {
         self.video_active && matches!(self.video, VideoState::Ready(_))
     }

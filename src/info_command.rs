@@ -12,6 +12,9 @@ pub const INFO_TIMEOUT: Duration = Duration::from_secs(5);
 /// At most this many lines of output are shown.
 const MAX_LINES: usize = 10;
 
+/// Read at most this much of the command's output.
+const MAX_OUTPUT_BYTES: u64 = 64 * 1024;
+
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
@@ -45,8 +48,9 @@ pub fn run_info_command(
 
     let mut stdout = child.stdout.take()?;
     let reader = std::thread::spawn(move || {
+        // Ten lines never need more; don't buffer a huge output.
         let mut bytes = Vec::new();
-        let _ = stdout.read_to_end(&mut bytes);
+        let _ = (&mut stdout).take(MAX_OUTPUT_BYTES).read_to_end(&mut bytes);
         bytes
     });
 
@@ -54,6 +58,8 @@ pub fn run_info_command(
     loop {
         match child.try_wait() {
             Ok(Some(_)) => break,
+            // Output closed or capped: nothing more to show, stop it below.
+            Ok(None) if reader.is_finished() => break,
             Ok(None) if started.elapsed() < timeout && !cancelled() => {
                 std::thread::sleep(Duration::from_millis(10));
             }
@@ -234,6 +240,21 @@ mod tests {
     fn non_ascii_file_names_survive() {
         let output = run("echo café").unwrap();
         assert_eq!(output, "café");
+    }
+
+    #[test]
+    fn output_is_shown_even_if_the_command_then_fails() {
+        assert_eq!(run("echo x & exit 1").as_deref(), Some("x"));
+    }
+
+    #[test]
+    fn huge_output_is_not_buffered() {
+        // Prints far more than the cap; only the first lines are kept, and
+        // the command is stopped once the reader stops.
+        let started = Instant::now();
+        let output = run("for /l %i in (1,1,100000) do @echo line %i").unwrap();
+        assert_eq!(output.lines().count(), 10);
+        assert!(started.elapsed() < INFO_TIMEOUT + Duration::from_secs(1));
     }
 
     #[test]

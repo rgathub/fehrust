@@ -13,7 +13,14 @@ pub fn build_info_string_without_caption(state: &AppState) -> String {
 fn info_lines(state: &AppState, with_caption: bool) -> String {
     // With --info the command's output replaces the built-in lines.
     if state.options.info.is_some() && state.thumbnail_view.is_none() {
-        return state.info_output.clone().unwrap_or_default();
+        let mut text = state.info_output.clone().unwrap_or_default();
+        if with_caption && let Some(ref caption) = state.current_caption {
+            if !text.is_empty() {
+                text.push('\n');
+            }
+            text.push_str(&format!("Caption: {caption}"));
+        }
+        return text;
     }
     let mut lines = Vec::new();
 

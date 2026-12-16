@@ -117,6 +117,11 @@ impl AppState {
             // Videos advance the slideshow when they end.
             return;
         }
+        if self.is_loading_current_image() {
+            // Wait until the image (and its --info output) is on screen; the
+            // delay restarts then.
+            return;
+        }
         if !self.paused && self.filelist.len() > 1 {
             let at_last = self.filelist.current_index() == self.filelist.len() - 1;
             if at_last {

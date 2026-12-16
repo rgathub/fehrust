@@ -78,6 +78,10 @@ impl AppState {
 
     /// Runs `--info` for a video in the background; playback is not delayed.
     pub(super) fn start_video_info(&mut self) {
+        // No point running it when the video can't play (no DLL, multiwindow).
+        if !matches!(self.video, video::VideoState::Ready(_)) {
+            return;
+        }
         let Some(request) = self.info_request() else {
             return;
         };
@@ -176,13 +180,40 @@ mod tests {
         assert_eq!(state.info_output.as_deref(), Some("new"));
     }
 
+    /// Waits for the decode worker's result and handles it.
+    fn finish_load(state: &mut AppState) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while state.is_loading_current_image() {
+            assert!(std::time::Instant::now() < deadline, "load never finished");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            state.process_image_loads(HWND::default());
+        }
+    }
+
     #[test]
-    fn batch_does_not_restart_an_image_still_loading() {
+    fn loading_image_is_not_restarted_or_skipped_until_shown() {
         let dir = tempfile::tempdir().unwrap();
-        let mut state = state_with_info(dir.path(), "echo hi");
-        assert!(state.needs_reload_after_batch());
-        state.loading_path = Some(state.filelist.current().unwrap().path.clone());
+        for name in ["a.png", "b.png"] {
+            std::fs::write(dir.path().join(name), b"").unwrap();
+        }
+        let options =
+            Options::parse_from(["fehrust", "--info", "echo hi", dir.path().to_str().unwrap()])
+                .with_implied_flags();
+        let mut state = AppState::new(options).unwrap();
+        assert_eq!(state.filelist.len(), 2);
+        state.options.slideshow_delay = Some(60.0);
+        state.load_current_image();
+        let first = state.filelist.current().unwrap().path.clone();
+        assert!(state.is_loading_current_image());
+        // A batch must not restart it, and a slideshow tick must not skip it.
         assert!(!state.needs_reload_after_batch());
+        state.handle_timer();
+        assert_eq!(state.filelist.current().unwrap().path, first);
+        // Once its result arrives (here a decode error), loading is over.
+        finish_load(&mut state);
+        assert!(!state.is_loading_current_image());
+        state.handle_timer();
+        assert_ne!(state.filelist.current().unwrap().path, first);
     }
 
     #[test]
