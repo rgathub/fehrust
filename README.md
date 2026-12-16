@@ -138,7 +138,7 @@ fehrust -F -D 10 'C:\Photos'
 | Key | Action |
 |-----|--------|
 | `d` | Toggle filename overlay |
-| `i` | Toggle info overlay (EXIF, dimensions, etc.) |
+| `i` | Toggle info overlay (EXIF, dimensions, etc.), shown at the bottom left above the filename bar |
 | `x` / `F11` | Toggle fullscreen |
 
 ### Modes
@@ -211,7 +211,7 @@ multi-window mode.
 
 | Flag | Description |
 |------|-------------|
-| `-r`, `--recursive` | Recurse into directories |
+| `-r`, `--recursive` | Recurse into directories. Every subfolder is scanned before the first image is shown ("Scanning… N files found" meanwhile), so sorting, `-z` shuffling, `--start-at` and the slideshow cover all files |
 | `-S`, `--sort MODE` | Sort: name, filename, dirname, mtime, size, width, height, pixels, format, none |
 | `-n`, `--reverse` | Reverse sort order |
 | `-z`, `--randomize` | Randomize file list |
@@ -289,6 +289,9 @@ src/
 ├── main.rs           Entry point, CLI parsing, mode dispatch
 ├── animation.rs      GIF frame compositing and playback timing
 ├── app.rs            Application state, message loop orchestrator
+├── app/              AppState split by concern: loading (decode, --info, -r scan),
+│                     navigation, rendering, modes, file operations, animation,
+│                     video, info
 ├── window.rs         Win32 window creation, WndProc, fullscreen, DPI
 ├── renderer.rs       Direct2D rendering pipeline, text overlays
 ├── image_loader.rs   WIC image loading, saving, format conversion
@@ -304,6 +307,9 @@ src/
 ├── transforms.rs     Zoom/pan math helpers
 ├── wallpaper.rs      Desktop wallpaper setting via Win32 registry + API
 ├── actions.rs        Custom shell command execution
+├── info_command.rs   --info command runner (cmd, job object, timeout, output cap)
+├── metrics.rs        --performance-metrics timing log
+├── video/            libmpv playback: DLL loading (ffi), player, zoom/rotate view
 ├── filewatcher.rs    Directory change notification (Win32)
 ├── http.rs           HTTP/HTTPS image fetching with temp-file caching
 ├── jpeg_rotate.rs    Rotate-and-save (EXIF orientation or WIC re-encode)
