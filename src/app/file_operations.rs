@@ -24,6 +24,8 @@ impl AppState {
         self.current_image = None;
         self.renderer.clear_bitmap();
 
+        self.metrics
+            .trace("delete", &format!("path={}", path.display()));
         match recycle_file(&path, hwnd) {
             Ok(()) => {
                 eprintln!("Moved to Recycle Bin: {}", path.display());

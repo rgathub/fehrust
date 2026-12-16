@@ -2,6 +2,10 @@ use super::*;
 
 impl AppState {
     pub fn load_current_image(&mut self) {
+        if let Some(file) = self.filelist.current() {
+            self.metrics
+                .trace("load_start", &format!("path={}", file.path.display()));
+        }
         if self.scanning {
             // The first image is picked once the -r scan has found everything.
             self.show_scan_progress();
@@ -162,6 +166,8 @@ impl AppState {
             }
             match result {
                 Ok(mut decoded) => {
+                    self.metrics
+                        .trace("image_shown", &format!("path={}", path.display()));
                     let animation = decoded.animation.take();
                     let image = match self.image_loader.loaded_from_pixels(decoded) {
                         Ok(image) => image,

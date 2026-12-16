@@ -23,6 +23,7 @@ fn shift_pressed() -> bool {
 }
 
 pub fn handle_key(state: &mut AppState, hwnd: HWND, vk: VIRTUAL_KEY) {
+    state.metrics.trace("key", &format!("vk={:#x}", vk.0));
     // Nothing is shown while the -r scan runs, so keys that act on "the
     // current file" would hit a file the user cannot see. Only quitting works.
     if state.scanning {
@@ -296,6 +297,7 @@ fn dispatch_action(action: Action, state: &mut AppState, hwnd: HWND) {
 }
 
 pub fn handle_mouse_wheel(state: &mut AppState, hwnd: HWND, delta: i16, ctrl: bool) {
+    state.metrics.trace("wheel", &format!("delta={delta}"));
     // Thumbnail mode scrolling
     if let Some(ref mut thumb_view) = state.thumbnail_view {
         let scroll_amount = if delta > 0 { -60.0 } else { 60.0 };

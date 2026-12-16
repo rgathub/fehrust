@@ -29,6 +29,16 @@ impl PerformanceMetrics {
         Ok(Self { enabled, file })
     }
 
+    /// Logs a point event (a key, a tick, an image shown) with the time since
+    /// fehrust started, so the order of what changed the screen can be read.
+    pub fn trace(&self, operation: &str, detail: &str) {
+        if self.enabled {
+            static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+            let t = START.get_or_init(Instant::now).elapsed().as_millis();
+            self.log(operation, Instant::now(), &format!("t_ms={t} {detail}"));
+        }
+    }
+
     pub fn log(&self, operation: &str, started: Instant, detail: &str) {
         if self.enabled {
             let event = format_event(operation, started.elapsed(), detail);
