@@ -4,6 +4,7 @@
 
 ### Added
 
+- The info overlay now sits at the bottom left, above the filename bar, for images and videos; video overlays use the same font and size as images.
 - With `-r`, fehrust scans every subfolder before showing the first image ("Scanning… N files found" meanwhile), so the first image, its position and `-z` shuffling cover all files; the slideshow starts when the scan ends.
 - `--info CMD` runs a command for each file and shows its output in the info overlay, like feh's `--info`; new `%F` and `%N` codes give the quoted path and name.
 - Video playback with sound through libmpv: videos appear in the file list; `p` pauses, `[` / `]` seek 5 seconds, `u` mutes. Releases ship an LGPL `libmpv-2.dll` built by the `libmpv` workflow (see `THIRD_PARTY_NOTICES.md`); not available in multi-window mode.

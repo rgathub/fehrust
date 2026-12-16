@@ -104,6 +104,10 @@ impl AppState {
         }
 
         self.set_video_bounds();
+        if self.video_active {
+            // The overlay is laid out in window pixels.
+            self.refresh_video_overlay();
+        }
         // Re-fit on resize if we're at fit-to-window zoom; mpv always fits videos.
         if self.options.scale_down || self.video_active {
             self.zoom_to_fit();

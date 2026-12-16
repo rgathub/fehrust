@@ -141,10 +141,12 @@ impl AppState {
             info.as_deref(),
             self.video_position,
             self.video_duration,
+            self.dpi_scale,
         );
         self.video_overlay_second = Some(self.video_position as u64);
+        let size = (self.window_width, self.window_height);
         if let Some(player) = self.player() {
-            player.set_overlay(&ass);
+            player.set_overlay(&ass, size);
         }
     }
 
@@ -215,7 +217,7 @@ impl AppState {
         self.video_size = None;
         self.last_video_view = None;
         let was_playing = if let Some(player) = self.player() {
-            player.set_overlay("");
+            player.set_overlay("", (1, 1));
             player.stop();
             true
         } else {
