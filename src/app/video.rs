@@ -201,7 +201,14 @@ impl AppState {
         {
             eprintln!("mpv did not release the file within 2 s");
         }
+        let was_active = self.video_active;
         self.stop_video();
+        if was_active && self.hwnd != HWND::default() {
+            // Hiding mpv's window reveals fehrust's; repaint it now rather
+            // than after the delete or move (slow on a network share), so no
+            // stale frame shows in between.
+            let _ = self.paint();
+        }
     }
 
     /// Destroys the mpv instance; called from WM_DESTROY.
@@ -226,12 +233,6 @@ impl AppState {
         } else {
             false
         };
-        if was_playing && self.hwnd != HWND::default() {
-            // Hiding mpv's window reveals fehrust's; repaint it now rather
-            // than after whatever runs next (a delete on a network share can
-            // take a while), so no stale frame shows in between.
-            let _ = self.paint();
-        }
         if was_playing && self.hwnd != HWND::default() {
             self.reset_slideshow_timer(self.hwnd);
         }

@@ -117,7 +117,7 @@ impl AppState {
     }
 
     pub fn handle_timer(&mut self) {
-        self.metrics.trace("slideshow_tick", "");
+        self.metrics.trace("slideshow_tick", format_args!(""));
         if self.scanning {
             return;
         }

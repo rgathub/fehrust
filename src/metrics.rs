@@ -37,16 +37,22 @@ impl PerformanceMetrics {
 
     /// Logs a point event (a key, a tick, an image shown) with the time since
     /// fehrust started, so the order of what changed the screen can be read.
-    pub fn trace(&self, operation: &str, detail: &str) {
+    /// `detail` is only formatted when metrics are on.
+    pub fn trace(&self, operation: &str, detail: std::fmt::Arguments) {
         if self.enabled {
             let t = self.started.elapsed().as_millis();
-            self.log(operation, Instant::now(), &format!("t_ms={t} {detail}"));
+            self.write(&format!("[perf] operation={operation} t_ms={t} {detail}"));
         }
     }
 
     pub fn log(&self, operation: &str, started: Instant, detail: &str) {
         if self.enabled {
-            let event = format_event(operation, started.elapsed(), detail);
+            self.write(&format_event(operation, started.elapsed(), detail));
+        }
+    }
+
+    fn write(&self, event: &str) {
+        {
             eprintln!("{event}");
             if let Some(file) = &self.file
                 && let Ok(mut file) = file.lock()
