@@ -41,7 +41,8 @@ impl PerformanceMetrics {
     pub fn trace(&self, operation: &str, detail: std::fmt::Arguments) {
         if self.enabled {
             let t = self.started.elapsed().as_millis();
-            self.write(&format!("[perf] operation={operation} t_ms={t} {detail}"));
+            let line = format!("[perf] operation={operation} t_ms={t} {detail}");
+            self.write(line.trim_end());
         }
     }
 

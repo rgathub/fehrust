@@ -201,9 +201,8 @@ impl AppState {
         {
             eprintln!("mpv did not release the file within 2 s");
         }
-        let was_active = self.video_active;
         self.stop_video();
-        if was_active && self.hwnd != HWND::default() {
+        if self.hwnd != HWND::default() {
             // Hiding mpv's window reveals fehrust's; repaint it now rather
             // than after the delete or move (slow on a network share), so no
             // stale frame shows in between.

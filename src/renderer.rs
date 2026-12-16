@@ -257,7 +257,12 @@ impl Renderer {
 
                 // Checkerboard behind the image for transparency, drawn under
                 // the same flip/rotation so it covers exactly the image.
-                self.draw_checkerboard(rt, &dest_rect)?;
+                // Undo the transform even if the checkerboard fails, so it
+                // can't leak into the next frame.
+                if let Err(e) = self.draw_checkerboard(rt, &dest_rect) {
+                    rt.SetTransform(&windows_numerics::Matrix3x2::identity());
+                    return Err(e);
+                }
 
                 rt.DrawBitmap(
                     bitmap,
