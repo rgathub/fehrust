@@ -31,6 +31,10 @@ pub fn handle_key(state: &mut AppState, hwnd: HWND, vk: VIRTUAL_KEY) {
 
     // Ctrl+Shift+> : save CW rotation (lossless for JPEGs with an EXIF orientation tag)
     if vk == VK_OEM_PERIOD && ctrl_pressed() && shift_pressed() {
+        if state.current_is_video() {
+            state.show_message(crate::app::ROTATE_SAVE_MESSAGE);
+            return;
+        }
         if let Some(file) = state.filelist.current() {
             let path = file.path.clone();
             let direction = crate::jpeg_rotate::RotateDirection::Clockwise90;
@@ -49,6 +53,10 @@ pub fn handle_key(state: &mut AppState, hwnd: HWND, vk: VIRTUAL_KEY) {
     }
     // Ctrl+Shift+< : save CCW rotation
     if vk == VK_OEM_COMMA && ctrl_pressed() && shift_pressed() {
+        if state.current_is_video() {
+            state.show_message(crate::app::ROTATE_SAVE_MESSAGE);
+            return;
+        }
         if let Some(file) = state.filelist.current() {
             let path = file.path.clone();
             let direction = crate::jpeg_rotate::RotateDirection::CounterClockwise90;
@@ -216,10 +224,12 @@ fn dispatch_action(action: Action, state: &mut AppState, hwnd: HWND) {
         }
         Action::ToggleFilename => {
             state.options.draw_filename = !state.options.draw_filename;
+            state.refresh_video_overlay();
             window::invalidate(hwnd);
         }
         Action::ToggleInfo => {
             state.options.draw_info = !state.options.draw_info;
+            state.refresh_video_overlay();
             window::invalidate(hwnd);
         }
         Action::RotateCW => {
@@ -238,6 +248,10 @@ fn dispatch_action(action: Action, state: &mut AppState, hwnd: HWND) {
             state.flip_h = !state.flip_h;
             window::invalidate(hwnd);
         }
+        Action::Pause if state.is_showing_video() => {
+            state.video_toggle_pause();
+            window::invalidate(hwnd);
+        }
         Action::Pause => {
             state.paused = !state.paused;
             window::invalidate(hwnd);
@@ -251,6 +265,9 @@ fn dispatch_action(action: Action, state: &mut AppState, hwnd: HWND) {
         Action::Move => {
             state.move_current_to_directory(hwnd);
         }
+        Action::Wallpaper if state.current_is_video() => {
+            state.show_message(crate::app::WALLPAPER_MESSAGE);
+        }
         Action::Wallpaper => {
             if let Some(file) = state.filelist.current() {
                 let path = file.path.clone();
@@ -262,6 +279,9 @@ fn dispatch_action(action: Action, state: &mut AppState, hwnd: HWND) {
             }
         }
         Action::Save => state.save_copy(),
+        Action::SeekBack => state.video_seek(-5.0),
+        Action::SeekForward => state.video_seek(5.0),
+        Action::ToggleMute => state.video_toggle_mute(),
         _ => {}
     }
 }

@@ -95,6 +95,9 @@ jobs:
         with:
           name: fehrust-release-binary
           path: target/release
+      - name: Download and verify libmpv
+        shell: pwsh
+        run: ./third_party/libmpv/fetch.ps1
       - name: Install Inno Setup
         shell: pwsh
         run: choco install innosetup --no-progress --yes

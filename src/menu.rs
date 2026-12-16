@@ -124,6 +124,7 @@ pub fn handle_menu_command(state: &mut AppState, hwnd: HWND, cmd: u16) {
         }
         IDM_TOGGLE_INFO => {
             state.options.draw_info = !state.options.draw_info;
+            state.refresh_video_overlay();
             window::invalidate(hwnd);
         }
         IDM_DELETE_LIST => {

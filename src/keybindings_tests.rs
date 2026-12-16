@@ -120,3 +120,29 @@ fn build_keymap_invalid_ignored() {
         assert_eq!(map.get(k), Some(v));
     }
 }
+
+#[test]
+fn default_bindings_include_video_keys() {
+    let map = default_bindings();
+    assert_eq!(map[&VK_OEM_4.0], Action::SeekBack);
+    assert_eq!(map[&VK_OEM_6.0], Action::SeekForward);
+    assert_eq!(map[&VK_U.0], Action::ToggleMute);
+    assert_eq!(map[&VK_P.0], Action::Pause);
+    assert_eq!(map[&VK_SPACE.0], Action::Next);
+    assert_eq!(map[&VK_M.0], Action::Move);
+}
+
+#[test]
+fn video_actions_parse_from_config() {
+    let map = build_keymap(&[
+        "] seek_forward".to_string(),
+        "bracketleft seek_back".to_string(),
+        "k toggle_mute".to_string(),
+    ]);
+    assert_eq!(map[&VK_OEM_6.0], Action::SeekForward);
+    assert_eq!(map[&VK_OEM_4.0], Action::SeekBack);
+    assert_eq!(map[&VK_K.0], Action::ToggleMute);
+    assert_eq!(parse_key_name("bracketright"), Some(VK_OEM_6.0));
+    assert_eq!(parse_key_name("["), Some(VK_OEM_4.0));
+    assert_eq!(parse_key_name("u"), Some(VK_U.0));
+}

@@ -19,6 +19,7 @@ mod renderer;
 mod slideshow;
 mod thumbnail;
 mod transforms;
+mod video;
 mod wallpaper;
 mod window;
 

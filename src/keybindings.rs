@@ -29,6 +29,9 @@ pub enum Action {
     JumpLast,
     JumpForward,
     JumpBack,
+    SeekBack,
+    SeekForward,
+    ToggleMute,
 }
 
 /// Map from virtual key code (u16) to Action
@@ -80,6 +83,11 @@ pub fn default_bindings() -> KeyMap {
 
     // Pause
     m.insert(VK_P.0, Action::Pause);
+
+    // Video
+    m.insert(VK_OEM_4.0, Action::SeekBack);
+    m.insert(VK_OEM_6.0, Action::SeekForward);
+    m.insert(VK_U.0, Action::ToggleMute);
 
     // Delete
     m.insert(VK_DELETE.0, Action::Delete);
@@ -161,6 +169,8 @@ fn parse_key_name(name: &str) -> Option<u16> {
         "comma" | "," | "<" => Some(VK_OEM_COMMA.0),
         "/" => Some(VK_OEM_2.0),
         "\\" => Some(VK_OEM_5.0),
+        "[" | "bracketleft" => Some(VK_OEM_4.0),
+        "]" | "bracketright" => Some(VK_OEM_6.0),
         "*" => Some(VK_MULTIPLY.0),
         _ => None,
     }
@@ -195,6 +205,9 @@ fn parse_action_name(name: &str) -> Option<Action> {
         "jump_last" | "jumplast" | "jump-last" | "last" => Some(Action::JumpLast),
         "jump_forward" | "jumpforward" | "jump-forward" => Some(Action::JumpForward),
         "jump_back" | "jumpback" | "jump-back" => Some(Action::JumpBack),
+        "seek_back" | "seekback" | "seek-back" => Some(Action::SeekBack),
+        "seek_forward" | "seekforward" | "seek-forward" => Some(Action::SeekForward),
+        "toggle_mute" | "togglemute" | "toggle-mute" | "mute" => Some(Action::ToggleMute),
         _ => None,
     }
 }

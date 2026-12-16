@@ -34,6 +34,18 @@ jobs:
       - name: Run tests
         run: cargo test
 
+      - name: Download and verify libmpv
+        shell: pwsh
+        run: ./third_party/libmpv/fetch.ps1 -RequireSource
+
+      - name: Run video tests against libmpv
+        shell: pwsh
+        env:
+          FEHRUST_MPV_DIR: target/release
+        run: |
+          $env:FEHRUST_MPV_DIR = (Resolve-Path "target/release").Path
+          cargo test -- --ignored video
+
       - name: Install Inno Setup
         shell: pwsh
         run: choco install innosetup --no-progress --yes
@@ -48,6 +60,9 @@ jobs:
           Copy-Item README.md $dir/
           Copy-Item CHANGELOG.md $dir/
           Copy-Item LICENSE $dir/
+          Copy-Item THIRD_PARTY_NOTICES.md $dir/
+          Copy-Item target/release/libmpv-2.dll $dir/
+          Copy-Item target/release/licenses $dir/licenses -Recurse
           Compress-Archive -Path $dir -DestinationPath "${dir}.zip"
           Push-Location installer
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" `
@@ -84,8 +99,10 @@ jobs:
 
           $exe = Join-Path $installDir "fehrust.exe"
           $readme = Join-Path $installDir "README.md"
+          $libmpv = Join-Path $installDir "libmpv-2.dll"
+          $lgpl = Join-Path $installDir "licenses\LGPL-2.1.txt"
           $uninstaller = Join-Path $installDir "unins000.exe"
-          foreach ($path in @($exe, $readme, $uninstaller)) {
+          foreach ($path in @($exe, $readme, $libmpv, $lgpl, $uninstaller)) {
             if (-not (Test-Path $path -PathType Leaf)) {
               throw "Expected installed file was not found: $path"
             }
@@ -103,7 +120,7 @@ jobs:
             throw "File-open command was not registered correctly: $openCommand"
           }
 
-          foreach ($extension in @(".jpg", ".jpeg", ".png", ".bmp", ".gif", ".tif", ".tiff", ".webp", ".heic", ".heif", ".avif", ".ico", ".svg", ".jxl", ".raw", ".cr2", ".nef", ".arw", ".dng")) {
+          foreach ($extension in @(".jpg", ".jpeg", ".png", ".bmp", ".gif", ".tif", ".tiff", ".webp", ".heic", ".heif", ".avif", ".ico", ".svg", ".jxl", ".raw", ".cr2", ".nef", ".arw", ".dng", ".mp4", ".m4v", ".mov", ".mkv", ".webm", ".avi", ".wmv", ".flv", ".mpg", ".mpeg", ".ts", ".m2ts", ".3gp")) {
             $openWith = "HKCU:\Software\Classes\$extension\OpenWithList\fehrust.exe"
             if (-not (Test-Path $openWith)) {
               throw "File association was not registered for $extension."
@@ -137,7 +154,7 @@ jobs:
               }
             }
           }
-          foreach ($extension in @(".jpg", ".jpeg", ".png", ".bmp", ".gif", ".tif", ".tiff", ".webp", ".heic", ".heif", ".avif", ".ico", ".svg", ".jxl", ".raw", ".cr2", ".nef", ".arw", ".dng")) {
+          foreach ($extension in @(".jpg", ".jpeg", ".png", ".bmp", ".gif", ".tif", ".tiff", ".webp", ".heic", ".heif", ".avif", ".ico", ".svg", ".jxl", ".raw", ".cr2", ".nef", ".arw", ".dng", ".mp4", ".m4v", ".mov", ".mkv", ".webm", ".avi", ".wmv", ".flv", ".mpg", ".mpeg", ".ts", ".m2ts", ".3gp")) {
             $openWith = "HKCU:\Software\Classes\$extension\OpenWithList\fehrust.exe"
             if (Test-Path $openWith) {
               throw "File association registry key still exists for $extension."

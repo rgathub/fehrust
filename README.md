@@ -7,6 +7,7 @@ A fast, keyboard-driven image viewer for **Windows**, inspired by [feh](https://
 - **Hardware-accelerated rendering** via Direct2D
 - **Broad format support** via Windows Imaging Component (WIC) — JPEG, PNG, BMP, GIF, TIFF, WebP, HEIF, AVIF, ICO, SVG, JXL, RAW, and camera formats such as CR2, NEF, ARW, and DNG
 - **Animated GIF playback** with per-frame timing and loop counts
+- **Video playback** (mp4, mkv, webm, mov and more) with sound, via libmpv
 - **Keyboard-driven** with configurable keybindings
 - **Multiple view modes** — single image, slideshow, thumbnails, index/contact sheet, multi-window, list
 - **EXIF metadata** display and auto-rotation
@@ -152,7 +153,9 @@ fehrust -F -D 10 'C:\Photos'
 
 | Key | Action |
 |-----|--------|
-| `p` | Pause/resume slideshow |
+| `p` | Pause/resume video or slideshow |
+| `[` / `]` | Seek video back / forward 5 seconds |
+| `u` | Mute/unmute video |
 | `s` | Save a copy of the current image |
 | `w` | Set current image as desktop wallpaper |
 | `Del` | Remove image from list (not from disk) |
@@ -173,6 +176,19 @@ fehrust -F -D 10 'C:\Photos'
 | Double-click (thumbnails) | Open image in viewer |
 
 All keybindings are configurable with `--key-binding "key action"`.
+
+## Video playback
+
+Video files (mp4, m4v, mov, mkv, webm, avi, wmv, flv, mpg, mpeg, ts, m2ts, 3gp) appear in
+the file list and play in the main window with sound. Use `p` to pause, `[` / `]` to seek
+5 seconds, and `u` to mute.
+
+Playback uses `libmpv-2.dll`, which must sit next to `fehrust.exe`. Release packages and the
+installer include it (see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)); it is built from
+source by `.github/workflows/libmpv.yml` using `third_party/libmpv/`. Without it fehrust still
+shows images and reports `Video playback needs libmpv-2.dll next to fehrust.exe` for videos.
+You may replace it with your own libmpv build. Video playback is not available in
+multi-window mode.
 
 ## Command-Line Options
 
@@ -381,11 +397,12 @@ Releases are Windows x86_64 GitHub Releases created by `.github/workflows/releas
    git push origin main
    ```
 
-6. Create and push an annotated `v*` tag:
+6. Make sure `third_party/libmpv.lock` points at a built libmpv. To produce one, run the manually triggered `libmpv` workflow, then copy the `tag`, `url`, `sha256`, `licenses_url`, `licenses_sha256`, `source_url` and `source_sha256` from its run summary into the lock file. The release workflow fails while any of these is still `PENDING…`.
+7. Create and push an annotated `v*` tag:
 
    ```powershell
    git tag -a v0.2.2 -m "Release v0.2.2"
    git push origin v0.2.2
    ```
 
-Pushing the tag starts the Windows release workflow. It builds and tests the project, packages `fehrust.exe`, `README.md`, `CHANGELOG.md`, and `LICENSE` into a versioned Windows ZIP, creates and validates the Inno Setup installer, and publishes both artifacts in a GitHub Release with generated release notes.
+Pushing the tag starts the Windows release workflow. It builds and tests the project, downloads the libmpv DLL pinned in `third_party/libmpv.lock` (verifying its SHA-256 and running the video tests against it), packages `fehrust.exe`, `libmpv-2.dll`, `README.md`, `CHANGELOG.md`, `THIRD_PARTY_NOTICES.md`, and `LICENSE` into a versioned Windows ZIP, creates and validates the Inno Setup installer, and publishes both artifacts in a GitHub Release with generated release notes.
