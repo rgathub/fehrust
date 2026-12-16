@@ -186,6 +186,16 @@ fn recycle_file(path: &Path, owner: HWND) -> std::io::Result<()> {
         ..Default::default()
     };
     let result = unsafe { SHFileOperationW(&mut op) };
+    // The shell's (hidden) operation window takes activation and hands it to
+    // another app when it closes; take it back so keys keep reaching fehrust.
+    if owner != HWND::default() {
+        unsafe {
+            use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
+            use windows::Win32::UI::WindowsAndMessaging::SetForegroundWindow;
+            let _ = SetForegroundWindow(owner);
+            let _ = SetFocus(Some(owner));
+        }
+    }
     if result != 0 {
         return Err(std::io::Error::other(format!(
             "SHFileOperation failed with code {result:#x}"

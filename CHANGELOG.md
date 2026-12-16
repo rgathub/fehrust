@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- After a delete (`e`), fehrust keeps keyboard focus; the shell's delete used to hand it to another window, so the next key went elsewhere.
+
 ### Changed
 
 - Delete (`e`) on a network share, or anywhere without a Recycle Bin, now deletes the file permanently without Windows asking first. The prompt used to let the slideshow move on behind it.
