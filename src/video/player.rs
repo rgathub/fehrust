@@ -805,6 +805,98 @@ mod tests {
         );
     }
 
+    fn copy_fixture(dir: &Path, name: &str) -> PathBuf {
+        let path = dir.join(name);
+        std::fs::copy(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tiny.mp4"),
+            &path,
+        )
+        .unwrap();
+        path
+    }
+
+    fn started(events: &[VideoEvent]) -> bool {
+        events
+            .iter()
+            .any(|e| matches!(e, VideoEvent::Started { .. }))
+    }
+
+    /// Delete and move stop playback with stop_and_wait first; afterwards
+    /// Windows must let the file be renamed and deleted. (This libmpv build
+    /// opens files with delete sharing, so renaming works even mid-playback;
+    /// the test pins the outcome, not the need for the wait.)
+    fn assert_released_after_stop(wait_for_end: bool) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = copy_fixture(dir.path(), "clip.mp4");
+        let parent = hidden_window();
+        let lib = MpvLib::load_from(&mpv_dir()).expect("load libmpv");
+        let mut player = VideoPlayer::new(lib, parent).expect("create player");
+        player.set_bounds(320, 240);
+        player.play(&path);
+        if wait_for_end {
+            // keep-open holds the file while paused on the last frame.
+            let events = run_until(&mut player, |e| e.contains(&VideoEvent::Ended));
+            assert!(events.contains(&VideoEvent::Ended), "{events:?}");
+        } else {
+            let events = run_until(&mut player, started);
+            assert!(started(&events), "{events:?}");
+        }
+        assert!(
+            player.stop_and_wait(Duration::from_secs(5)),
+            "mpv kept the file"
+        );
+        let moved = dir.path().join("moved.mp4");
+        std::fs::rename(&path, &moved).expect("rename after stop_and_wait");
+        std::fs::remove_file(&moved).expect("delete after stop_and_wait");
+        drop(player);
+        unsafe {
+            let _ = DestroyWindow(parent);
+        }
+    }
+
+    #[test]
+    #[ignore = "needs libmpv-2.dll"]
+    fn stop_and_wait_releases_playing_file() {
+        assert_released_after_stop(false);
+    }
+
+    #[test]
+    #[ignore = "needs libmpv-2.dll"]
+    fn stop_and_wait_releases_file_held_at_end() {
+        assert_released_after_stop(true);
+    }
+
+    /// Going from one video to the next plays the second and lets go of the
+    /// first, so it can be deleted while the second plays.
+    #[test]
+    #[ignore = "needs libmpv-2.dll"]
+    fn switching_videos_plays_next_and_releases_previous() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = copy_fixture(dir.path(), "a.mp4");
+        let second = copy_fixture(dir.path(), "b.mp4");
+        let parent = hidden_window();
+        let lib = MpvLib::load_from(&mpv_dir()).expect("load libmpv");
+        let mut player = VideoPlayer::new(lib, parent).expect("create player");
+        player.set_bounds(320, 240);
+        player.play(&first);
+        let events = run_until(&mut player, started);
+        assert!(started(&events), "{events:?}");
+        player.play(&second);
+        let events = run_until(&mut player, |e| e.contains(&VideoEvent::Ended));
+        assert!(started(&events), "second video never started: {events:?}");
+        assert!(events.contains(&VideoEvent::Ended), "{events:?}");
+        assert!(
+            !events.iter().any(|e| matches!(e, VideoEvent::Failed(_))),
+            "{events:?}"
+        );
+        std::fs::remove_file(&first).expect("first video still held after switching");
+        assert!(player.stop_and_wait(Duration::from_secs(5)));
+        drop(player);
+        unsafe {
+            let _ = DestroyWindow(parent);
+        }
+    }
+
     #[test]
     #[ignore = "needs libmpv-2.dll"]
     fn corrupt_file_reports_failure() {
