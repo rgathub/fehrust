@@ -10,6 +10,7 @@
 
 ### Fixed
 
+- Fullscreen and borderless windows now get keyboard focus when they open, so keys work without clicking first.
 - Fixed a crash on exit after an image had been displayed.
 - Fixed wallpaper Fill and Span modes writing invalid registry values.
 - `--move` no longer overwrites a file of the same name in the destination.
