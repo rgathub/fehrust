@@ -156,6 +156,9 @@ impl AppState {
     /// video then sets both from mpv's real pause state.
     pub fn show_video(&mut self, path: &Path) {
         self.video_active = true;
+        // The previous image would otherwise stay in fehrust's own window under
+        // the video and flash up when the video goes away (e.g. on delete).
+        self.renderer.clear_bitmap();
         self.video_path = Some(path.to_path_buf());
         self.video_position = 0.0;
         self.video_duration = 0.0;
@@ -223,6 +226,12 @@ impl AppState {
         } else {
             false
         };
+        if was_playing && self.hwnd != HWND::default() {
+            // Hiding mpv's window reveals fehrust's; repaint it now rather
+            // than after whatever runs next (a delete on a network share can
+            // take a while), so no stale frame shows in between.
+            let _ = self.paint();
+        }
         if was_playing && self.hwnd != HWND::default() {
             self.reset_slideshow_timer(self.hwnd);
         }

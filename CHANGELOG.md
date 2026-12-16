@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- Deleting or leaving a video no longer flashes the image shown before the video (which may already have been deleted) before the next image appears.
 - After a delete (`e`), fehrust keeps keyboard focus; the shell's delete used to hand it to another window, so the next key went elsewhere.
 
 ### Changed
