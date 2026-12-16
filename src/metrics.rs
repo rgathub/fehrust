@@ -11,6 +11,8 @@ const DEFAULT_LOG_PATH: &str = "perf.log";
 pub struct PerformanceMetrics {
     enabled: bool,
     file: Option<Arc<Mutex<File>>>,
+    /// When fehrust started; `trace` times are measured from here.
+    started: Instant,
 }
 
 impl PerformanceMetrics {
@@ -26,15 +28,18 @@ impl PerformanceMetrics {
         } else {
             None
         };
-        Ok(Self { enabled, file })
+        Ok(Self {
+            enabled,
+            file,
+            started: Instant::now(),
+        })
     }
 
     /// Logs a point event (a key, a tick, an image shown) with the time since
     /// fehrust started, so the order of what changed the screen can be read.
     pub fn trace(&self, operation: &str, detail: &str) {
         if self.enabled {
-            static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
-            let t = START.get_or_init(Instant::now).elapsed().as_millis();
+            let t = self.started.elapsed().as_millis();
             self.log(operation, Instant::now(), &format!("t_ms={t} {detail}"));
         }
     }
@@ -74,7 +79,8 @@ mod tests {
         assert!(
             PerformanceMetrics {
                 enabled: true,
-                file: None
+                file: None,
+                started: Instant::now(),
             }
             .enabled
         );

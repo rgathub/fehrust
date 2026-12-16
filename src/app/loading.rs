@@ -11,9 +11,12 @@ impl AppState {
             self.show_scan_progress();
             return;
         }
+        // Clear the previous file's text first: stop_video repaints at once.
+        self.status_message = None;
+        self.current_caption = None;
+        self.info_output = None;
         self.stop_video();
         self.video_path = None;
-        self.status_message = None;
         self.pan_x = 0.0;
         self.pan_y = 0.0;
         self.rotation = 0.0;
@@ -22,8 +25,6 @@ impl AppState {
         self.stop_animation();
         self.renderer.clear_bitmap();
         self.current_exif = None;
-        self.current_caption = None;
-        self.info_output = None;
         self.loading_path = None;
 
         if let Some(file) = self.filelist.current() {
@@ -166,8 +167,6 @@ impl AppState {
             }
             match result {
                 Ok(mut decoded) => {
-                    self.metrics
-                        .trace("image_shown", &format!("path={}", path.display()));
                     let animation = decoded.animation.take();
                     let image = match self.image_loader.loaded_from_pixels(decoded) {
                         Ok(image) => image,
@@ -183,6 +182,8 @@ impl AppState {
                         eprintln!("Failed to create bitmap: {e}");
                     }
                     self.current_image = Some(image);
+                    self.metrics
+                        .trace("image_shown", &format!("path={}", path.display()));
                     self.zoom_to_fit();
                     if let Some(animation) = animation {
                         self.start_animation(animation);

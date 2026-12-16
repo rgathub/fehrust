@@ -217,10 +217,13 @@ fn recycle_file(path: &Path, owner: HWND) -> std::io::Result<()> {
         fFlags: delete_flags(is_network_path(&absolute)),
         ..Default::default()
     };
+    let was_foreground = owner != HWND::default()
+        && unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() } == owner;
     let result = unsafe { SHFileOperationW(&mut op) };
     // The shell's (hidden) operation window takes activation and hands it to
-    // another app when it closes; take it back so keys keep reaching fehrust.
-    if owner != HWND::default() {
+    // another app when it closes; take it back so keys keep reaching fehrust,
+    // unless the user had already switched to another app.
+    if was_foreground {
         unsafe {
             use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
             use windows::Win32::UI::WindowsAndMessaging::SetForegroundWindow;
