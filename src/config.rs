@@ -72,6 +72,12 @@ pub struct Options {
     #[arg(long)]
     pub draw_info: bool,
 
+    /// Run CMD for each file and show what it prints in the info overlay
+    /// (feh's --info). Supports the same % codes as --title, plus %F and %N
+    /// for the quoted path and name. Implies --draw-info.
+    #[arg(long, value_name = "CMD")]
+    pub info: Option<String>,
+
     /// Hide pointer
     #[arg(short = 'Y', long)]
     pub hide_pointer: bool,
@@ -201,6 +207,14 @@ pub enum OnLastSlide {
 }
 
 impl Options {
+    /// Applies options that switch on others: `--info` shows the overlay.
+    pub fn with_implied_flags(mut self) -> Self {
+        if self.info.is_some() {
+            self.draw_info = true;
+        }
+        self
+    }
+
     pub fn on_last_slide_action(&self) -> OnLastSlide {
         match self.on_last_slide.as_str() {
             "quit" => OnLastSlide::Quit,

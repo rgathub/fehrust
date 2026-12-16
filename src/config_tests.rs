@@ -172,3 +172,18 @@ fn numbered_actions_with_some_set() {
     assert_eq!(actions[2], Some("open %f".to_string()));
     assert_eq!(actions.len(), 9);
 }
+
+// --- info command ---
+
+#[test]
+fn info_command_is_parsed_and_shows_the_overlay() {
+    let opts =
+        Options::parse_from(["fehrust", "--info", "echo %u %F", "test.jpg"]).with_implied_flags();
+    assert_eq!(opts.info.as_deref(), Some("echo %u %F"));
+    assert!(opts.draw_info);
+}
+
+#[test]
+fn overlay_stays_off_without_info_command() {
+    assert!(!default_opts().with_implied_flags().draw_info);
+}

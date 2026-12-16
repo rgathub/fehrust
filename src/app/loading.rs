@@ -14,6 +14,7 @@ impl AppState {
         self.renderer.clear_bitmap();
         self.current_exif = None;
         self.current_caption = None;
+        self.info_output = None;
 
         if let Some(file) = self.filelist.current() {
             let exif_info = exif::read_exif(&file.path);
@@ -39,6 +40,7 @@ impl AppState {
                 self.load_cancel.store(self.next_load_id, Ordering::Release);
                 self.current_image = None;
                 let path = file.path.clone();
+                self.start_video_info();
                 self.show_video(&path);
                 self.refresh_watcher();
                 self.update_title();
@@ -53,6 +55,7 @@ impl AppState {
             let load_cancel = Arc::clone(&self.load_cancel);
             let background_cancel = Arc::clone(&self.background_cancel);
             let metrics = self.metrics.clone();
+            let info = self.info_request();
             let handle = thread::spawn(move || {
                 let cancelled = || {
                     background_cancel.load(Ordering::Acquire)
@@ -69,7 +72,15 @@ impl AppState {
                 if cancelled() {
                     return;
                 }
-                let _ = tx.send((load_id, path, result));
+                // With --info the image waits for the command, so both appear together.
+                let info_output = match (&info, &result) {
+                    (Some(info), Ok(image)) => info.run(image.width, image.height),
+                    _ => None,
+                };
+                if cancelled() {
+                    return;
+                }
+                let _ = tx.send((load_id, path, result, info_output));
                 if hwnd_raw != 0 {
                     unsafe {
                         let hwnd = HWND(hwnd_raw as *mut _);
@@ -100,12 +111,18 @@ impl AppState {
     }
 
     pub fn process_image_loads(&mut self, hwnd: HWND) {
-        while let Ok((load_id, path, result)) = self.image_load_rx.try_recv() {
+        while let Ok((load_id, path, result, info_output)) = self.image_load_rx.try_recv() {
             let current_path = self.filelist.current().map(|file| file.path.clone());
             if load_id != self.next_load_id || current_path.as_ref() != Some(&path) {
                 continue;
             }
 
+            self.info_output = info_output;
+            if self.options.info.is_some() {
+                // The command may have taken seconds: count the slideshow
+                // delay from when the image is shown.
+                self.reset_slideshow_timer(hwnd);
+            }
             match result {
                 Ok(mut decoded) => {
                     let animation = decoded.animation.take();

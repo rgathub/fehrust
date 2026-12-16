@@ -385,6 +385,10 @@ unsafe extern "system" fn wnd_proc(
             state.process_image_loads(hwnd);
             LRESULT(0)
         }
+        x if x == crate::app::WM_INFO_READY => {
+            state.process_info_results(hwnd);
+            LRESULT(0)
+        }
         x if x == crate::app::WM_MPV_WAKEUP => {
             state.handle_mpv_wakeup(hwnd);
             LRESULT(0)

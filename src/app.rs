@@ -31,11 +31,17 @@ pub const WM_IMAGE_LOADED: u32 = WM_USER + 3;
 pub const WM_FILE_DISCOVERED: u32 = WM_USER + 4;
 /// Posted by the mpv wakeup callback; the UI thread then drains mpv events.
 pub const WM_MPV_WAKEUP: u32 = WM_USER + 5;
+/// Posted when an `--info` command for a video has finished.
+pub const WM_INFO_READY: u32 = WM_USER + 6;
 
-type ImageLoadMessage = (u64, PathBuf, Result<DecodedImage, String>);
+/// Load id, path, decode result and the `--info` command's output.
+type ImageLoadMessage = (u64, PathBuf, Result<DecodedImage, String>, Option<String>);
+/// Load id and the `--info` command's output for a video.
+type InfoMessage = (u64, Option<String>);
 
 mod animation;
 mod file_operations;
+mod info;
 mod loading;
 mod modes;
 mod navigation;
@@ -165,6 +171,10 @@ pub struct AppState {
     video_position: f64,
     video_duration: f64,
     video_overlay_second: Option<u64>,
+    /// What the `--info` command printed for the current file.
+    pub info_output: Option<String>,
+    info_tx: mpsc::Sender<InfoMessage>,
+    info_rx: Receiver<InfoMessage>,
     last_video_view: Option<crate::video::view::VideoView>,
     // Dropped before the loader; WM_DESTROY also resets it before the window goes.
     video: video::VideoState,
@@ -245,6 +255,7 @@ impl AppState {
         let keybindings = keybindings::build_keymap(&options.key_binding);
         let numbered_actions = options.numbered_actions();
         let (image_load_tx, image_load_rx) = mpsc::channel();
+        let (info_tx, info_rx) = mpsc::channel();
         let load_cancel = Arc::new(AtomicU64::new(0));
         let (remote_image_tx, remote_image_rx) = mpsc::channel();
         let (discovery_tx, discovery_rx) = mpsc::channel();
@@ -297,6 +308,9 @@ impl AppState {
             video_position: 0.0,
             video_duration: 0.0,
             video_overlay_second: None,
+            info_output: None,
+            info_tx,
+            info_rx,
             last_video_view: None,
             video: video::VideoState::Unloaded,
         })
@@ -436,6 +450,7 @@ pub fn run_multiwindow(options: Options) -> windows::core::Result<()> {
         let keybindings = keybindings::build_keymap(&single_opts.key_binding);
         let numbered_actions = single_opts.numbered_actions();
         let (image_load_tx, image_load_rx) = mpsc::channel();
+        let (info_tx, info_rx) = mpsc::channel();
         let load_cancel = Arc::new(AtomicU64::new(0));
         let (remote_image_tx, remote_image_rx) = mpsc::channel();
         let (discovery_tx, discovery_rx) = mpsc::channel();
@@ -500,6 +515,9 @@ pub fn run_multiwindow(options: Options) -> windows::core::Result<()> {
             video_position: 0.0,
             video_duration: 0.0,
             video_overlay_second: None,
+            info_output: None,
+            info_tx,
+            info_rx,
             last_video_view: None,
             video: video::VideoState::Unavailable(video::MULTIWINDOW_MESSAGE.to_string()),
         };

@@ -28,7 +28,7 @@ use clap::Parser;
 use config::Options;
 
 fn main() {
-    let options = Options::parse();
+    let options = Options::parse().with_implied_flags();
 
     if let Err(e) = app::run(options) {
         eprintln!("fehrust: {e}");
