@@ -1,6 +1,7 @@
 //! Runs the user's `--info` command and captures what it prints.
 
 use std::io::Read;
+use std::os::windows::io::AsRawHandle;
 use std::os::windows::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -12,6 +13,13 @@ pub const INFO_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_LINES: usize = 10;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+use windows::Win32::Foundation::{CloseHandle, HANDLE};
+use windows::Win32::System::JobObjects::{
+    AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
+    SetInformationJobObject, TerminateJobObject,
+};
 
 /// Runs `command_line` through `cmd` and returns the first lines it printed
 /// to stdout, or `None` when it could not start, timed out or printed nothing.
@@ -26,6 +34,8 @@ pub fn run_info_command(command_line: &str, timeout: Duration) -> Option<String>
         .creation_flags(CREATE_NO_WINDOW)
         .spawn()
         .ok()?;
+    // Anything the command starts (e.g. `ping` under cmd) must stop with it.
+    let job = ProcessJob::for_child(&child);
 
     let mut stdout = child.stdout.take()?;
     let reader = std::thread::spawn(move || {
@@ -42,6 +52,7 @@ pub fn run_info_command(command_line: &str, timeout: Duration) -> Option<String>
                 std::thread::sleep(Duration::from_millis(10));
             }
             _ => {
+                drop(job);
                 let _ = child.kill();
                 let _ = child.wait();
                 // A grandchild may still hold the pipe open; don't wait for it.
@@ -52,6 +63,46 @@ pub fn run_info_command(command_line: &str, timeout: Duration) -> Option<String>
 
     let bytes = reader.join().ok()?;
     first_lines(&String::from_utf8_lossy(&bytes))
+}
+
+/// A job object that kills every process in it when dropped.
+struct ProcessJob(Option<HANDLE>);
+
+impl ProcessJob {
+    fn for_child(child: &std::process::Child) -> Self {
+        unsafe {
+            let Ok(job) = CreateJobObjectW(None, None) else {
+                return Self(None);
+            };
+            let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+            limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            let configured = SetInformationJobObject(
+                job,
+                JobObjectExtendedLimitInformation,
+                &limits as *const _ as *const std::ffi::c_void,
+                std::mem::size_of_val(&limits) as u32,
+            )
+            .is_ok();
+            let process = HANDLE(child.as_raw_handle());
+            if configured && AssignProcessToJobObject(job, process).is_ok() {
+                Self(Some(job))
+            } else {
+                let _ = CloseHandle(job);
+                Self(None)
+            }
+        }
+    }
+}
+
+impl Drop for ProcessJob {
+    fn drop(&mut self) {
+        if let Some(job) = self.0.take() {
+            unsafe {
+                let _ = TerminateJobObject(job, 1);
+                let _ = CloseHandle(job);
+            }
+        }
+    }
 }
 
 fn first_lines(output: &str) -> Option<String> {
@@ -106,6 +157,20 @@ mod tests {
         let output = run_info_command("ping -n 30 127.0.0.1", Duration::from_secs(1));
         assert_eq!(output, None);
         assert!(started.elapsed() < Duration::from_secs(3));
+    }
+
+    #[test]
+    fn timeout_also_stops_processes_the_command_started() {
+        let dir = tempfile::tempdir().unwrap();
+        let marker = dir.path().join("marker.txt");
+        // A background cmd writes the marker after ~2 s unless it is killed.
+        let command = format!(
+            r#"start /b cmd /c "ping -n 3 127.0.0.1 >nul & echo late > "{}"" & ping -n 30 127.0.0.1 >nul"#,
+            marker.display()
+        );
+        assert_eq!(run_info_command(&command, Duration::from_millis(500)), None);
+        std::thread::sleep(Duration::from_secs(4));
+        assert!(!marker.exists(), "background process outlived the timeout");
     }
 
     #[test]
