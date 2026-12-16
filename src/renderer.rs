@@ -26,12 +26,12 @@ fn multiply_matrix3x2(
     b: windows_numerics::Matrix3x2,
 ) -> windows_numerics::Matrix3x2 {
     windows_numerics::Matrix3x2 {
-        M11: a.M11 * b.M11 + a.M12 * b.M21,
-        M12: a.M11 * b.M12 + a.M12 * b.M22,
-        M21: a.M21 * b.M11 + a.M22 * b.M21,
-        M22: a.M21 * b.M12 + a.M22 * b.M22,
-        M31: a.M31 * b.M11 + a.M32 * b.M21 + b.M31,
-        M32: a.M31 * b.M12 + a.M32 * b.M22 + b.M32,
+        m11: a.m11 * b.m11 + a.m12 * b.m21,
+        m12: a.m11 * b.m12 + a.m12 * b.m22,
+        m21: a.m21 * b.m11 + a.m22 * b.m21,
+        m22: a.m21 * b.m12 + a.m22 * b.m22,
+        m31: a.m31 * b.m11 + a.m32 * b.m21 + b.m31,
+        m32: a.m31 * b.m12 + a.m32 * b.m22 + b.m32,
     }
 }
 
@@ -237,12 +237,12 @@ impl Renderer {
                         let sx: f32 = if flip_h { -1.0 } else { 1.0 };
                         let sy: f32 = if flip_v { -1.0 } else { 1.0 };
                         let flip = windows_numerics::Matrix3x2 {
-                            M11: sx,
-                            M12: 0.0,
-                            M21: 0.0,
-                            M22: sy,
-                            M31: if flip_h { 2.0 * cx as f32 } else { 0.0 },
-                            M32: if flip_v { 2.0 * cy as f32 } else { 0.0 },
+                            m11: sx,
+                            m12: 0.0,
+                            m21: 0.0,
+                            m22: sy,
+                            m31: if flip_h { 2.0 * cx as f32 } else { 0.0 },
+                            m32: if flip_v { 2.0 * cy as f32 } else { 0.0 },
                         };
                         transform = multiply_matrix3x2(transform, flip);
                     }
