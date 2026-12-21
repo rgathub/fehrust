@@ -4,7 +4,7 @@
 
 ### Security
 
-- CI and release workflows: every third-party action is pinned to a full commit SHA, Inno Setup is pinned to 6.6.1, and the CI workflow runs with a read-only token.
+- CI and release workflows: every third-party action is pinned to a full commit SHA, Inno Setup is pinned to 6.7.1, and the CI workflow runs with a read-only token.
 - `--info`: a file name can no longer run commands or expand `%VAR%` in `cmd`; `%f`, `%n`, `%F` and `%N` are always passed as one quoted argument.
 - Custom actions: a file name with spaces can no longer add arguments to the action program; the command is split into arguments before `%f`/`%n` are filled in.
 
