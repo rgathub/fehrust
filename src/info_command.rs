@@ -274,4 +274,40 @@ mod tests {
         let output = run(r#"echo "C:\a b&c\d.jpg""#).unwrap();
         assert_eq!(output, r#""C:\a b&c\d.jpg""#);
     }
+
+    fn hostile_file() -> crate::filelist::FehFile {
+        crate::filelist::FehFile::new(std::path::PathBuf::from(
+            r"C:\x\a&echo INJECTED&b %PATH% (1).jpg",
+        ))
+    }
+
+    fn expand(template: &str) -> String {
+        crate::format::expand_command(
+            template,
+            Some(&hostile_file()),
+            0,
+            1,
+            1.0,
+            None,
+            None,
+            false,
+        )
+    }
+
+    #[test]
+    fn file_name_cannot_inject_commands_or_expand_variables() {
+        for template in [
+            "echo %f",
+            "echo %n",
+            "echo %F",
+            "echo \"%f\"",
+            "echo \"%n\"",
+        ] {
+            let output = run(&expand(template)).unwrap();
+            assert_eq!(output.lines().count(), 1, "{template}: {output}");
+            assert!(output.contains("&echo INJECTED&"), "{template}: {output}");
+            assert!(output.contains("PATH"), "{template}: {output}");
+            assert!(!output.contains("System32"), "{template}: {output}");
+        }
+    }
 }

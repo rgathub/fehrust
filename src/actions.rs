@@ -4,18 +4,11 @@ use crate::filelist::FehFile;
 ///
 /// Specifiers: %f=filepath, %n=filename, %u=index (1-based), %l=total
 pub fn execute_action(action_str: &str, file: &FehFile, index: usize, total: usize) {
-    let expanded = expand_action(action_str, file, index, total);
-    let parts: Vec<&str> = expanded.split_whitespace().collect();
-    if parts.is_empty() {
+    let Some((program, args)) = build_argv(action_str, file, index, total) else {
         return;
-    }
-
-    let program = parts[0];
-    let args = &parts[1..];
+    };
 
     // Run asynchronously so we don't block the UI
-    let program = program.to_string();
-    let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
     std::thread::spawn(
         move || match std::process::Command::new(&program).args(&args).spawn() {
             Ok(mut child) => {
@@ -26,6 +19,52 @@ pub fn execute_action(action_str: &str, file: &FehFile, index: usize, total: usi
             }
         },
     );
+}
+
+/// Splits the template into arguments first and only then expands the
+/// specifiers in each one, so a file name with spaces stays one argument and
+/// cannot add arguments of its own. Double quotes group words into one
+/// argument and are removed.
+fn build_argv(
+    action_str: &str,
+    file: &FehFile,
+    index: usize,
+    total: usize,
+) -> Option<(String, Vec<String>)> {
+    let mut parts = tokenize(action_str)
+        .into_iter()
+        .map(|token| expand_action(&token, file, index, total));
+    let program = parts.next()?;
+    Some((program, parts.collect()))
+}
+
+fn tokenize(template: &str) -> Vec<String> {
+    let mut tokens = Vec::new();
+    let mut current = String::new();
+    let mut in_token = false;
+    let mut quoted = false;
+    for c in template.chars() {
+        match c {
+            '"' => {
+                quoted = !quoted;
+                in_token = true;
+            }
+            c if c.is_whitespace() && !quoted => {
+                if in_token {
+                    tokens.push(std::mem::take(&mut current));
+                    in_token = false;
+                }
+            }
+            c => {
+                current.push(c);
+                in_token = true;
+            }
+        }
+    }
+    if in_token {
+        tokens.push(current);
+    }
+    tokens
 }
 
 fn expand_action(action_str: &str, file: &FehFile, index: usize, total: usize) -> String {
@@ -103,5 +142,45 @@ mod tests {
         let f = test_file();
         let result = expand_action("cp %f /dest/%n", &f, 0, 1);
         assert_eq!(result, "cp C:\\images\\photo.jpg /dest/photo.jpg");
+    }
+
+    fn spaced_file() -> FehFile {
+        FehFile::new(PathBuf::from("C:\\Jo Doe\\x --output=evil y.jpg"))
+    }
+
+    #[test]
+    fn argv_keeps_path_with_spaces_as_one_argument() {
+        let f = spaced_file();
+        let (program, args) = build_argv("notepad %f", &f, 0, 1).unwrap();
+        assert_eq!(program, "notepad");
+        assert_eq!(args, vec!["C:\\Jo Doe\\x --output=evil y.jpg"]);
+    }
+
+    #[test]
+    fn argv_name_inside_token_stays_one_argument() {
+        let f = spaced_file();
+        let (_, args) = build_argv("tool /select,%f -n %n", &f, 0, 1).unwrap();
+        assert_eq!(
+            args,
+            vec![
+                "/select,C:\\Jo Doe\\x --output=evil y.jpg",
+                "-n",
+                "x --output=evil y.jpg"
+            ]
+        );
+    }
+
+    #[test]
+    fn argv_quotes_group_and_are_removed() {
+        let f = test_file();
+        let (program, args) =
+            build_argv("\"C:\\Program Files\\app.exe\" \"%f\"", &f, 0, 1).unwrap();
+        assert_eq!(program, "C:\\Program Files\\app.exe");
+        assert_eq!(args, vec!["C:\\images\\photo.jpg"]);
+    }
+
+    #[test]
+    fn argv_empty_template() {
+        assert!(build_argv("   ", &test_file(), 0, 1).is_none());
     }
 }

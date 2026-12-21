@@ -50,6 +50,28 @@ pub fn expand_command(
     )
 }
 
+/// Appends a file path or name to a cmd command line so that cmd reads it
+/// as one literal argument. Outside the template's own quotes the value is
+/// wrapped in quotes; inside them it is not, so `"%f"` keeps working. Quotes
+/// stop `&`, `|`, `<`, `>`, `^` and `(`; file names cannot contain `"`. Each
+/// `%` is written as `"^%"`, outside the quotes, where `^` stops cmd from
+/// expanding `%NAME%`; the program still receives one argument.
+fn push_cmd_value(result: &mut String, value: &str, in_quotes: bool) {
+    if !in_quotes {
+        result.push('"');
+    }
+    for ch in value.chars() {
+        match ch {
+            '%' => result.push_str("\"^%\""),
+            '"' => {}
+            c => result.push(c),
+        }
+    }
+    if !in_quotes {
+        result.push('"');
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn expand(
     fmt: &str,
@@ -64,32 +86,30 @@ fn expand(
 ) -> String {
     let mut result = String::with_capacity(fmt.len() * 2);
     let mut chars = fmt.chars().peekable();
+    // Whether the template has an open `"` at this point (command lines only).
+    let mut in_quotes = false;
 
     while let Some(c) = chars.next() {
         if c == '%' {
             match chars.next() {
-                Some('f') => {
+                Some(spec @ ('f' | 'n' | 'F' | 'N')) => {
                     if let Some(f) = file {
-                        result.push_str(&f.path.to_string_lossy());
-                    }
-                }
-                Some('n') => {
-                    if let Some(f) = file {
-                        result.push_str(&f.name);
-                    }
-                }
-                Some('F') => {
-                    if let Some(f) = file {
-                        result.push('"');
-                        result.push_str(&f.path.to_string_lossy());
-                        result.push('"');
-                    }
-                }
-                Some('N') => {
-                    if let Some(f) = file {
-                        result.push('"');
-                        result.push_str(&f.name);
-                        result.push('"');
+                        let value = if spec.eq_ignore_ascii_case(&'f') {
+                            f.path.to_string_lossy()
+                        } else {
+                            std::borrow::Cow::Borrowed(f.name.as_str())
+                        };
+                        if !backslash_escapes {
+                            // A command line for cmd: a file name must never
+                            // be read as cmd syntax (`&`, `|`, `%VAR%`).
+                            push_cmd_value(&mut result, &value, in_quotes);
+                        } else if spec.is_ascii_uppercase() {
+                            result.push('"');
+                            result.push_str(&value);
+                            result.push('"');
+                        } else {
+                            result.push_str(&value);
+                        }
                     }
                 }
                 Some('u') => {
@@ -145,6 +165,9 @@ fn expand(
                 None => result.push('\\'),
             }
         } else {
+            if c == '"' {
+                in_quotes = !in_quotes;
+            }
             result.push(c);
         }
     }
@@ -194,6 +217,19 @@ mod tests {
         };
         let result = expand_format("%F %N", Some(&f), 0, 1, 1.0, None, None, false);
         assert_eq!(result, "\"C:\\a b\\c.jpg\" \"c.jpg\"");
+    }
+
+    #[test]
+    fn command_expansion_quotes_file_values_for_cmd() {
+        let f = FehFile::new(std::path::PathBuf::from(r"C:\a b&c\50%PATH%.jpg"));
+        let run = |t: &str| expand_command(t, Some(&f), 0, 1, 1.0, None, None, false);
+        let quoted = r#""C:\a b&c\50"^%"PATH"^%".jpg""#;
+        // Bare and pre-quoted placeholders give the same safe text.
+        assert_eq!(run("x %f"), format!("x {quoted}"));
+        assert_eq!(run("x %F"), format!("x {quoted}"));
+        assert_eq!(run("x \"%f\""), format!("x {quoted}"));
+        assert_eq!(run("x %n"), r#"x "50"^%"PATH"^%".jpg""#);
+        assert_eq!(run("x \"pre-%n\""), r#"x "pre-50"^%"PATH"^%".jpg""#);
     }
 
     #[test]
