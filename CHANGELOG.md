@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-21
+
 ### Added
 
 - Tests for thumbnail grid layout and clicks, wallpaper registry values, remote-cache eviction, network-path and delete-flag detection, and file-list sort modes.
