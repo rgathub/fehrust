@@ -2,6 +2,8 @@
 
 A fast, keyboard-driven image viewer for **Windows**, inspired by [feh](https://feh.finalrewind.org/). Built in Rust using native Windows APIs (Win32, Direct2D, WIC, DirectWrite) — no cross-platform GUI toolkit, no Electron, no bloat.
 
+> **Testers wanted:** on different Windows setups, image formats and video. See [issue #38](https://github.com/rgathub/fehrust/issues/38) for what to test and how to report.
+
 ## Features
 
 - **Hardware-accelerated rendering** via Direct2D
