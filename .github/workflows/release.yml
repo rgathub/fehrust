@@ -170,7 +170,7 @@ jobs:
           }
           # The installed copy must decode images, not only start.
           $listed = & $exe --list (Resolve-Path tests/fixtures/test_1x1.png).Path
-          if ($LASTEXITCODE -ne 0 -or -not ($listed -match "1x1")) {
+          if ($LASTEXITCODE -ne 0 -or -not ($listed -match "\s1x1\s")) {
             throw "Installed executable could not decode a PNG: $listed"
           }
 

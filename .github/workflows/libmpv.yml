@@ -108,7 +108,7 @@ jobs:
           tag="libmpv-$(date -u +%Y%m%d)-${{ github.run_number }}"
           out="$RUNNER_TEMP/out"
           gh release create "$tag" \
-            --repo "$GITHUB_REPOSITORY" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --prerelease --latest=false \
             --title "libmpv $tag (LGPL build)" \
             --notes "LGPL libmpv-2.dll built by .github/workflows/libmpv.yml from third_party/libmpv at ${GITHUB_SHA}. SHA-256: $(cut -d' ' -f1 "$out/libmpv-2.dll.sha256"). Licence files of the bundled libraries: libmpv-licenses.zip (SHA-256 $(cat "$out/libmpv-licenses.zip.sha256")). Corresponding source of every linked library: libmpv-source.tar.xz (SHA-256 $(cat "$out/libmpv-source.tar.xz.sha256")); exact revisions in package-revisions.txt." \
