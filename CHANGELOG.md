@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Security
+
+- `--info`: a file name can no longer run commands or expand `%VAR%` in `cmd`; `%f`, `%n`, `%F` and `%N` are always passed as one quoted argument.
+- Custom actions: a file name with spaces can no longer add arguments to the action program; the command is split into arguments before `%f`/`%n` are filled in.
+
+### Fixed
+
+- With `-r --auto-reload`, a change in the watched folder no longer leaves the list pointing at a different file than the one shown, so delete and move act on the image on screen.
+- In thumbnail mode, the context menu no longer deletes, moves or edits the hidden current image instead of the selected tile; only Fullscreen and Quit are available there.
+
 ## [1.0.1] - 2026-12-21
 
 ### Added

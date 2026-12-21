@@ -280,7 +280,7 @@ specifiers:
 |-----------|------------|
 | `%f` | Full file path |
 | `%n` | File name only |
-| `%F` | Full file path in double quotes (safe to pass to `--info` commands) |
+| `%F` | Full file path in double quotes |
 | `%N` | File name in double quotes |
 | `%u` | Current index (1-based) |
 | `%l` | Total file count |
@@ -295,11 +295,16 @@ specifiers:
 In `--title`, `--list-format` and `--customlist`, `\n` is a line break; `--info` commands keep
 backslashes as written.
 
-With `--info`, `cmd` still expands `%NAME%` inside quotes, so a file name
-containing such a pair (e.g. `50%PATH%.jpg`) reaches the command altered.
+In `--info` commands, `%f`, `%n`, `%F` and `%N` all reach the command as one
+quoted argument, whether or not the template puts them in quotes, so
+characters such as `&`, `|` or `%NAME%` in a file name are never run or
+expanded by `cmd`.
 
 Custom actions use a smaller expansion set: `%f` (full path), `%n` (file
 name), `%u` (1-based index), `%l` (total count), and `%%` (literal percent).
+The command is split into arguments before expansion, so a file name with
+spaces stays one argument; use double quotes to group words, such as a
+program path with spaces.
 
 ## Architecture
 

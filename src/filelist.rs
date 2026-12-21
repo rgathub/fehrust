@@ -413,6 +413,24 @@ impl FileList {
         !self.files.is_empty()
     }
 
+    /// Drop local entries whose file no longer exists, keeping the current
+    /// image selected. Returns false when the current image itself is gone
+    /// (or the list was empty), so the caller must show what is now current.
+    pub fn retain_existing(&mut self) -> bool {
+        let current = self.current().map(|file| file.path.clone());
+        let before = self.current;
+        self.files
+            .retain(|file| is_remote_url(&file.path.to_string_lossy()) || file.path.exists());
+        if let Some(path) = current
+            && let Some(index) = self.files.iter().position(|file| file.path == path)
+        {
+            self.current = index;
+            return true;
+        }
+        self.current = before.min(self.files.len().saturating_sub(1));
+        false
+    }
+
     /// Get a shared reference to the file list
     pub fn files(&self) -> &[FehFile] {
         &self.files

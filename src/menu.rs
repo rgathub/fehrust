@@ -24,7 +24,14 @@ pub const IDM_SAVE: u16 = 1016;
 pub const IDM_DELETE_DISK: u16 = 1017;
 pub const IDM_MOVE: u16 = 1018;
 
-pub fn show_context_menu(hwnd: HWND) {
+/// In thumbnail mode no single image is shown, so commands that act on "the
+/// current image" would hit a file other than the selected tile. Only these
+/// commands work there; the menu greys out the rest.
+fn allowed_in_thumbnails(id: u16) -> bool {
+    matches!(id, IDM_FULLSCREEN | IDM_QUIT)
+}
+
+pub fn show_context_menu(hwnd: HWND, thumbnails: bool) {
     unsafe {
         let menu = match CreatePopupMenu() {
             Ok(m) => m,
@@ -62,7 +69,12 @@ pub fn show_context_menu(hwnd: HWND) {
                 let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
             } else {
                 let text_wide: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
-                let _ = AppendMenuW(menu, MF_STRING, id as usize, PCWSTR(text_wide.as_ptr()));
+                let flags = if thumbnails && !allowed_in_thumbnails(id) {
+                    MF_STRING | MF_GRAYED
+                } else {
+                    MF_STRING
+                };
+                let _ = AppendMenuW(menu, flags, id as usize, PCWSTR(text_wide.as_ptr()));
             }
         }
 
@@ -77,6 +89,9 @@ pub fn show_context_menu(hwnd: HWND) {
 pub fn handle_menu_command(state: &mut AppState, hwnd: HWND, cmd: u16) {
     // While the -r scan runs no file is shown; only Quit acts.
     if state.scanning && cmd != IDM_QUIT {
+        return;
+    }
+    if state.thumbnail_view.is_some() && !allowed_in_thumbnails(cmd) {
         return;
     }
     match cmd {
@@ -155,5 +170,29 @@ pub fn handle_menu_command(state: &mut AppState, hwnd: HWND, cmd: u16) {
             let _ = DestroyWindow(hwnd);
         },
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn thumbnail_mode_allows_no_command_that_acts_on_a_file() {
+        for id in [
+            IDM_NEXT,
+            IDM_PREV,
+            IDM_DELETE_LIST,
+            IDM_DELETE_DISK,
+            IDM_MOVE,
+            IDM_SAVE,
+            IDM_WALLPAPER,
+            IDM_ROTATE_CW,
+            IDM_ZOOM_IN,
+        ] {
+            assert!(!allowed_in_thumbnails(id), "{id}");
+        }
+        assert!(allowed_in_thumbnails(IDM_QUIT));
+        assert!(allowed_in_thumbnails(IDM_FULLSCREEN));
     }
 }

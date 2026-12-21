@@ -303,7 +303,7 @@ unsafe extern "system" fn wnd_proc(
             LRESULT(0)
         }
         WM_RBUTTONUP => {
-            menu::show_context_menu(hwnd);
+            menu::show_context_menu(hwnd, state.thumbnail_view.is_some());
             LRESULT(0)
         }
         WM_SETCURSOR => {
@@ -368,7 +368,19 @@ unsafe extern "system" fn wnd_proc(
             let current_path = state.filelist.current().map(|f| f.path.clone());
 
             if recursive {
-                state.filelist = crate::filelist::FileList::collect_local(&files, false);
+                // Keep the list (and the image on screen) and only drop files
+                // that are gone; the scan adds new ones and skips known ones.
+                // Rebuilding from the top level here would leave the shown
+                // image out of the list, so delete and move would act on
+                // another file.
+                let kept_current = state.filelist.retain_existing();
+                if state.filelist.is_empty() {
+                    state.release_video_file();
+                    state.current_image = None;
+                    state.renderer.clear_bitmap();
+                } else if !kept_current {
+                    state.load_current_image();
+                }
                 state.start_recursive_discovery(hwnd);
                 invalidate(hwnd);
                 return LRESULT(0);

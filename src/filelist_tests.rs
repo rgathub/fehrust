@@ -518,3 +518,38 @@ fn sort_unknown_mode_falls_back_to_name() {
     list.sort_by("bogus", false);
     assert_eq!(names(&list), ["img2.jpg", "img10.jpg"]);
 }
+
+#[test]
+fn retain_existing_keeps_the_current_file_selected() {
+    let dir = tempfile::tempdir().unwrap();
+    let names = ["a.jpg", "b.jpg", "c.jpg", "d.jpg"];
+    for name in names {
+        std::fs::write(dir.path().join(name), b"x").unwrap();
+    }
+    let mut list = FileList::empty();
+    for name in names {
+        list.append(FehFile::new(dir.path().join(name)));
+    }
+    list.set_current(2); // c.jpg
+    std::fs::remove_file(dir.path().join("a.jpg")).unwrap();
+
+    assert!(list.retain_existing());
+    assert_eq!(list.len(), 3);
+    assert_eq!(list.current().unwrap().name, "c.jpg");
+}
+
+#[test]
+fn retain_existing_reports_a_removed_current_file() {
+    let dir = tempfile::tempdir().unwrap();
+    for name in ["a.jpg", "b.jpg"] {
+        std::fs::write(dir.path().join(name), b"x").unwrap();
+    }
+    let mut list = FileList::empty();
+    list.append(FehFile::new(dir.path().join("a.jpg")));
+    list.append(FehFile::new(dir.path().join("b.jpg")));
+    list.set_current(1);
+    std::fs::remove_file(dir.path().join("b.jpg")).unwrap();
+
+    assert!(!list.retain_existing());
+    assert_eq!(list.current().unwrap().name, "a.jpg");
+}
