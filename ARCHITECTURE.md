@@ -83,7 +83,7 @@ EXIF orientation (`exif.rs`) is applied to the view before zoom-to-fit, so a tur
 - `player.rs` renders into a disabled child window of the main window.
 - `view.rs` maps fehrust's zoom, pan, rotation and flips onto mpv properties.
 
-`third_party/libmpv.lock` pins the DLL's download URL and SHA-256. `third_party/libmpv/fetch.ps1` downloads the DLL and checks that hash. The `libmpv` workflow builds an LGPL DLL in a container and publishes it as a prerelease.
+`third_party/libmpv.lock` (x86_64) and `third_party/libmpv-arm64.lock` pin the DLL's download URL and SHA-256. `third_party/libmpv/fetch.ps1` downloads the DLL and checks that hash. The `libmpv` workflow builds an LGPL DLL in a container and publishes it as a prerelease.
 
 ## Paths
 

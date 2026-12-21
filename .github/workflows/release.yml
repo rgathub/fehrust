@@ -17,8 +17,17 @@ permissions:
 
 jobs:
   build:
-    name: Build Release
-    runs-on: windows-latest
+    name: Build Release (${{ matrix.arch }})
+    strategy:
+      matrix:
+        include:
+          - arch: x86_64
+            runner: windows-latest
+          - arch: arm64
+            runner: windows-11-arm
+    runs-on: ${{ matrix.runner }}
+    env:
+      ARCH: ${{ matrix.arch }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -46,7 +55,9 @@ jobs:
           toolchain: stable
           components: clippy
 
+      # The audit reads Cargo.lock only, so once is enough.
       - uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112 # v2.91.5
+        if: matrix.arch == 'x86_64'
         with:
           tool: cargo-audit
 
@@ -56,12 +67,13 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: ${{ runner.os }}-cargo-release-${{ hashFiles('**/Cargo.lock') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-release-${{ hashFiles('**/Cargo.lock') }}
 
       - name: Clippy
         run: cargo clippy --locked --all-targets -- -D warnings
 
       - name: Audit dependencies
+        if: matrix.arch == 'x86_64'
         run: cargo audit
 
       - name: Build release binary
@@ -91,7 +103,7 @@ jobs:
 
       - name: Download and verify libmpv
         shell: pwsh
-        run: ./third_party/libmpv/fetch.ps1 -RequireSource
+        run: ./third_party/libmpv/fetch.ps1 -RequireSource -Arch $env:ARCH
 
       - name: Run video tests against libmpv
         shell: pwsh
@@ -109,7 +121,7 @@ jobs:
         shell: pwsh
         run: |
           $version = $env:RELEASE_TAG
-          $dir = "fehrust-${version}-windows-x86_64"
+          $dir = "fehrust-${version}-windows-$($env:ARCH)"
           New-Item -ItemType Directory -Path $dir
           Copy-Item target/release/fehrust.exe $dir/
           Copy-Item README.md $dir/
@@ -121,14 +133,15 @@ jobs:
           Compress-Archive -Path $dir -DestinationPath "${dir}.zip"
           Push-Location installer
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" `
-            "/DMyAppVersion=$($version.TrimStart('v'))" fehrust.iss
+            "/DMyAppVersion=$($version.TrimStart('v'))" "/DMyAppArch=$($env:ARCH)" fehrust.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC exited with $LASTEXITCODE." }
           Pop-Location
 
       - name: Validate installer
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $installer = Get-ChildItem "installer\fehrust-*-windows-x86_64-setup.exe" |
+          $installer = Get-ChildItem "installer\fehrust-*-windows-$($env:ARCH)-setup.exe" |
             Select-Object -First 1
           if ($null -eq $installer) {
             throw "Installer executable was not produced."
@@ -241,7 +254,7 @@ jobs:
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: release-files
+          name: release-files-${{ matrix.arch }}
           path: |
             fehrust-*.zip
             installer/fehrust-*-setup.exe
@@ -257,7 +270,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release-files
+          pattern: release-files-*
+          merge-multiple: true
 
       - name: Publish release archive and setup installer
         uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0

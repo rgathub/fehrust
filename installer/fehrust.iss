@@ -7,6 +7,18 @@
   #define MyAppVersion "0.0.0"
 #endif
 
+; Architecture of the files in target\release: x86_64 (default) or arm64.
+#ifndef MyAppArch
+  #define MyAppArch "x86_64"
+#endif
+#if MyAppArch == "x86_64"
+  #define MyArchitectures "x64compatible"
+#elif MyAppArch == "arm64"
+  #define MyArchitectures "arm64"
+#else
+  #error MyAppArch must be x86_64 or arm64
+#endif
+
 [Setup]
 AppId={{B9F5B37C-8E04-4C0B-9BD5-7E50D80A8F2B}
 AppName={#MyAppName}
@@ -18,10 +30,10 @@ AppUpdatesURL={#MyAppURL}/releases
 DefaultDirName={localappdata}\Programs\{#MyAppName}
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
-ArchitecturesAllowed=x64compatible
-ArchitecturesInstallIn64BitMode=x64compatible
+ArchitecturesAllowed={#MyArchitectures}
+ArchitecturesInstallIn64BitMode={#MyArchitectures}
 OutputDir=.
-OutputBaseFilename=fehrust-{#MyAppVersion}-windows-x86_64-setup
+OutputBaseFilename=fehrust-{#MyAppVersion}-windows-{#MyAppArch}-setup
 Compression=lzma
 SolidCompression=yes
 PrivilegesRequired=lowest

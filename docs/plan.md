@@ -5,7 +5,7 @@
 fehrust is a Windows-only image viewer written in Rust. It uses Win32 for
 windows and input, Direct2D and DirectWrite for rendering, and Windows
 Imaging Component (WIC) for image decoding. Released binaries target
-Windows x86_64.
+Windows x86_64 and ARM64.
 
 The project intentionally does not provide a cross-platform GUI abstraction.
 Features that depend on X11, POSIX signals, terminal control, or feh's

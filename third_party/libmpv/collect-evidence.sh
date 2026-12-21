@@ -1,8 +1,15 @@
 #!/bin/bash
 # Run inside the build container after build.sh (same /work volume, /out mount).
 # Collects licence evidence and component versions into /out.
+# Usage: collect-evidence.sh [x86_64|arm64], the architecture given to build.sh.
 set -uo pipefail
 fail() { echo "collect-evidence: $*" >&2; exit 1; }
+# The compiler decides which runtime libraries are linked in statically.
+case "${1:-x86_64}" in
+  x86_64) build=build64; runtime=gcc ;;
+  arm64) build=buildaarch64; runtime=llvm ;;
+  *) fail "unknown architecture: $1" ;;
+esac
 
 cd /work/mpv-winbuild-cmake || fail "/work/mpv-winbuild-cmake not found (did build.sh run?)"
 mkdir -p /out
@@ -10,7 +17,7 @@ mkdir -p /out
 # The build deletes each package's build directory after installing it, so
 # meson-log.txt and ffbuild/config.log are gone. ExternalProject keeps each
 # step's output in the package's stamp directory; use those.
-stamps=build64/packages
+stamps=$build/packages
 mpvlog=$stamps/mpv-prefix/src/mpv-stamp/mpv-configure-out.log
 [ -s "$mpvlog" ] || fail "mpv configure log not found: $mpvlog"
 fflog=$stamps/ffmpeg-prefix/src/ffmpeg-stamp/ffmpeg-configure-out.log
@@ -29,7 +36,7 @@ grep -q "^License: LGPL" /out/ffmpeg-config.log || fail "FFmpeg configure output
 
 # Source tree of a package: a git checkout under src_packages or the build dir.
 srcdir() {
-  find src_packages build64 -maxdepth 3 -type d -name "$1" 2>/dev/null |
+  find src_packages "$build" -maxdepth 3 -type d -name "$1" 2>/dev/null |
     while read -r d; do [ -e "$d/.git" ] && { echo "$d"; break; }; done
 }
 version_of() { # dir, fallback file
@@ -52,8 +59,9 @@ mpvsrc=$(srcdir mpv); ffsrc=$(srcdir ffmpeg)
 cat /out/versions.txt
 
 # Packages linked into libmpv-2.dll: mpv and everything it depends on,
-# following the DEPENDS lists in packages/*.cmake, plus the MinGW-w64 and GCC
-# runtimes that are linked statically.
+# following the DEPENDS lists in packages/*.cmake, plus the MinGW-w64 and
+# compiler (GCC, or LLVM's compiler-rt, libunwind and libc++) runtimes that are
+# linked statically.
 deps_of() {
   local tok var
   awk '/DEPENDS/{f=1} f{print} f&&/\)/{exit}' "packages/$1.cmake" 2>/dev/null |
@@ -74,6 +82,8 @@ queue=(mpv)
 while [ ${#queue[@]} -gt 0 ]; do
   p=${queue[0]}; queue=("${queue[@]:1}")
   [ -n "${seen[$p]:-}" ] && continue
+  # Some optional dependencies are not built for every architecture.
+  [ -e "$stamps/$p-prefix/src/$p-stamp/$p-done" ] || { echo "not built, so not linked: $p"; continue; }
   seen[$p]=1
   for d in $(deps_of "$p"); do [ -f "packages/$d.cmake" ] && queue+=("$d"); done
 done
@@ -84,7 +94,7 @@ for lib in $(grep -oE -- '--enable-lib[a-z0-9_]+' "$stamps/ffmpeg-prefix/src/ffm
   [ -n "${seen[$cand]:-}" ] || [ -n "${seen[lib$cand]:-}" ] ||
     fail "FFmpeg links lib$lib but the dependency walk has no package for it"
 done
-linked=$( (printf '%s\n' "${!seen[@]}"; echo mingw-w64; echo gcc) | sort -u)
+linked=$( (printf '%s\n' "${!seen[@]}"; echo mingw-w64; echo "$runtime") | sort -u)
 echo "$linked" > /out/linked-packages.txt
 echo "linked packages: $(echo "$linked" | wc -l)"
 
@@ -114,13 +124,21 @@ srclist=()
 for pkg in $linked; do
   dir=$(pkgsrc "$pkg")
   [ -n "$dir" ] && [ -d "$dir" ] || fail "no source tree for linked package $pkg"
-  srclist+=("$dir")
+  if [ "$pkg" = llvm ]; then
+    # Only the runtimes end up in the DLL, not the compiler.
+    for part in LICENSE.TXT cmake compiler-rt libcxx libcxxabi libunwind llvm/cmake openmp runtimes; do
+      [ -e "$dir/$part" ] || fail "LLVM source has no $part"
+      srclist+=("$dir/$part")
+    done
+  else
+    srclist+=("$dir")
+  fi
 done
 # The whole (patched) mpv-winbuild-cmake build system: CMakeLists.txt, the
 # *.in templates it configures, cmake/, packages/, toolchain/ and scripts.
 buildsys=()
 for entry in * .[!.]*; do
-  case "$entry" in .git|build64|src_packages|'.[!.]*') ;; *) [ -e "$entry" ] && buildsys+=("$entry") ;; esac
+  case "$entry" in .git|build64|buildaarch64|clang_root|src_packages|'.[!.]*') ;; *) [ -e "$entry" ] && buildsys+=("$entry") ;; esac
 done
 tar --exclude=.git -cf - "${srclist[@]}" "${buildsys[@]}" \
   /out/package-revisions.txt 2>/dev/null | xz -T0 -6 > /out/libmpv-source.tar.xz \

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Native Windows on ARM (ARM64) builds: releases include an ARM64 ZIP and installer, with their own libmpv for video. CI builds and tests fehrust on ARM64.
+
 ## [1.1.0] - 2026-12-21
 
 ### Added
