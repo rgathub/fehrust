@@ -25,14 +25,7 @@ pub fn set_wallpaper(path: &Path, mode: WallpaperMode) -> Result<()> {
         .map_err(|e| Error::new(E_FAIL, format!("Cannot resolve path: {e}")))?;
 
     // Set wallpaper style via registry
-    let (style, tile) = match mode {
-        WallpaperMode::Center => ("0", "0"),
-        WallpaperMode::Stretch => ("2", "0"),
-        WallpaperMode::Fit => ("6", "0"),
-        WallpaperMode::Fill => ("10", "0"),
-        WallpaperMode::Span => ("22", "0"),
-        WallpaperMode::Tile => ("0", "1"),
-    };
+    let (style, tile) = registry_style(mode);
     set_registry_wallpaper_style(style, tile)?;
 
     let path_wide: Vec<u16> = abs_path
@@ -52,6 +45,19 @@ pub fn set_wallpaper(path: &Path, mode: WallpaperMode) -> Result<()> {
 
     eprintln!("Wallpaper set to: {}", abs_path.display());
     Ok(())
+}
+
+/// The `WallpaperStyle` and `TileWallpaper` values under
+/// `HKCU\Control Panel\Desktop` for `mode`.
+fn registry_style(mode: WallpaperMode) -> (&'static str, &'static str) {
+    match mode {
+        WallpaperMode::Center => ("0", "0"),
+        WallpaperMode::Stretch => ("2", "0"),
+        WallpaperMode::Fit => ("6", "0"),
+        WallpaperMode::Fill => ("10", "0"),
+        WallpaperMode::Span => ("22", "0"),
+        WallpaperMode::Tile => ("0", "1"),
+    }
 }
 
 fn set_registry_wallpaper_style(style: &str, tile: &str) -> Result<()> {
@@ -114,11 +120,27 @@ fn reg_sz_bytes(value: &str) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
-    use super::reg_sz_bytes;
+    use super::{WallpaperMode, reg_sz_bytes, registry_style};
 
     #[test]
     fn reg_sz_bytes_is_utf16_with_terminator() {
         assert_eq!(reg_sz_bytes("10"), vec![b'1', 0, b'0', 0, 0, 0]);
         assert_eq!(reg_sz_bytes("0"), vec![b'0', 0, 0, 0]);
+    }
+
+    #[test]
+    fn registry_style_matches_documented_values() {
+        // WallpaperStyle / TileWallpaper as documented by Microsoft.
+        let cases = [
+            (WallpaperMode::Center, ("0", "0")),
+            (WallpaperMode::Tile, ("0", "1")),
+            (WallpaperMode::Stretch, ("2", "0")),
+            (WallpaperMode::Fit, ("6", "0")),
+            (WallpaperMode::Fill, ("10", "0")),
+            (WallpaperMode::Span, ("22", "0")),
+        ];
+        for (mode, expected) in cases {
+            assert_eq!(registry_style(mode), expected, "{mode:?}");
+        }
     }
 }

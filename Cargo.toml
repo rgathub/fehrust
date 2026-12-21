@@ -2,7 +2,7 @@
 name = "fehrust"
 version = "1.0.0"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.88"
 description = "A Windows-native image viewer inspired by feh"
 license = "MIT"
 repository = "https://github.com/rgathub/fehrust"

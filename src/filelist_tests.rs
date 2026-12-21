@@ -426,3 +426,95 @@ fn remove_path_keeps_a_different_current_image_selected() {
     assert_eq!(current(&list), Path::new("c.jpg"));
     assert!(!list.remove_path(Path::new("c.jpg")));
 }
+
+fn names(list: &FileList) -> Vec<&str> {
+    list.files().iter().map(|f| f.name.as_str()).collect()
+}
+
+fn with_dims(list: &mut FileList, dims: &[Option<(u32, u32)>]) {
+    for (file, d) in list.files_mut().iter_mut().zip(dims) {
+        file.width = d.map(|(w, _)| w);
+        file.height = d.map(|(_, h)| h);
+    }
+}
+
+#[test]
+fn sort_by_width_height_and_pixels() {
+    // Paths don't exist, so missing dimensions stay unknown and sort as 0.
+    let dims = [Some((300, 100)), Some((100, 400)), None, Some((200, 200))];
+    let mut list = make_list(&["a.jpg", "b.jpg", "c.jpg", "d.jpg"]);
+    with_dims(&mut list, &dims);
+    list.sort_by("width", false);
+    assert_eq!(names(&list), ["c.jpg", "b.jpg", "d.jpg", "a.jpg"]);
+
+    let mut list = make_list(&["a.jpg", "b.jpg", "c.jpg", "d.jpg"]);
+    with_dims(&mut list, &dims);
+    list.sort_by("height", false);
+    assert_eq!(names(&list), ["c.jpg", "a.jpg", "d.jpg", "b.jpg"]);
+
+    let mut list = make_list(&["a.jpg", "b.jpg", "c.jpg", "d.jpg"]);
+    with_dims(&mut list, &dims);
+    list.sort_by("pixels", true);
+    assert_eq!(names(&list), ["d.jpg", "b.jpg", "a.jpg", "c.jpg"]);
+}
+
+#[test]
+fn sort_by_dirname_then_name() {
+    let mut list = make_list(&["b/x2.jpg", "a/y.jpg", "b/x10.jpg", "a/x.jpg"]);
+    list.sort_by("dirname", false);
+    let paths: Vec<_> = list.files().iter().map(|f| f.path.clone()).collect();
+    let expected: Vec<PathBuf> = ["a/x.jpg", "a/y.jpg", "b/x2.jpg", "b/x10.jpg"]
+        .iter()
+        .map(PathBuf::from)
+        .collect();
+    assert_eq!(paths, expected);
+}
+
+#[test]
+fn sort_by_filename_uses_the_whole_path() {
+    let mut list = make_list(&["b/a.jpg", "a/z.jpg"]);
+    list.sort_by("filename", false);
+    assert_eq!(names(&list), ["z.jpg", "a.jpg"]);
+}
+
+#[test]
+fn sort_format_puts_files_without_extension_first() {
+    let mut list = make_list(&["b.PNG", "noext", "a.jpg", "a.png"]);
+    list.sort_by("format", false);
+    assert_eq!(names(&list), ["noext", "a.jpg", "a.png", "b.PNG"]);
+}
+
+#[test]
+fn sort_by_size_and_mtime_read_file_metadata() {
+    use std::time::{Duration, SystemTime};
+    let dir = tempfile::tempdir().unwrap();
+    let base = SystemTime::now() - Duration::from_secs(3600);
+    // name, length, age order
+    for (name, len, minute) in [("a.jpg", 30, 2u64), ("b.jpg", 10, 0), ("c.jpg", 20, 1)] {
+        let path = dir.path().join(name);
+        std::fs::write(&path, vec![0u8; len]).unwrap();
+        let file = std::fs::File::options().write(true).open(&path).unwrap();
+        file.set_modified(base + Duration::from_secs(60 * minute))
+            .unwrap();
+    }
+    let paths: Vec<String> = ["a.jpg", "b.jpg", "c.jpg"]
+        .iter()
+        .map(|n| dir.path().join(n).to_string_lossy().into_owned())
+        .collect();
+    let paths: Vec<&str> = paths.iter().map(String::as_str).collect();
+
+    let mut list = make_list(&paths);
+    list.sort_by("size", false);
+    assert_eq!(names(&list), ["b.jpg", "c.jpg", "a.jpg"]);
+
+    let mut list = make_list(&paths);
+    list.sort_by("mtime", true);
+    assert_eq!(names(&list), ["a.jpg", "c.jpg", "b.jpg"]);
+}
+
+#[test]
+fn sort_unknown_mode_falls_back_to_name() {
+    let mut list = make_list(&["img10.jpg", "img2.jpg"]);
+    list.sort_by("bogus", false);
+    assert_eq!(names(&list), ["img2.jpg", "img10.jpg"]);
+}

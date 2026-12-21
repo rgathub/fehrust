@@ -2,18 +2,16 @@
 
 ## [Unreleased]
 
-## [1.0.0] - 2026-12-16
+### Added
+
+- Tests for thumbnail grid layout and clicks, wallpaper registry values, remote-cache eviction, network-path and delete-flag detection, and file-list sort modes.
 
 ### Fixed
 
-- Deleting or leaving a video no longer flashes the image shown before the video (which may already have been deleted) before the next image appears.
-- After a delete (`e`), fehrust keeps keyboard focus; the shell's delete used to hand it to another window, so the next key went elsewhere.
-- The transparency checkerboard now rotates and flips with the image instead of staying in the unrotated shape.
+- A delete on a `\\?\UNC\` network path is now treated as a network delete, like `\\server\share`.
+- Documentation: minimum Rust version raised to 1.88 (the code uses let-chains); merged duplicate 1.0.0 "Fixed" sections; corrected the testing, architecture, clippy and release-example notes; documented `Shift+Del` and the thumbnail-mode keys.
 
-### Changed
-
-- Delete (`e`) on a network share, which has no Recycle Bin, now deletes the file permanently without Windows asking first; local drives still ask before a permanent delete. The menu item is now "Delete File". The prompt used to let the slideshow move on behind it.
-- Updated all Rust dependencies to their latest releases (`windows` 0.101, `walkdir` 3.1, `clap` 4.6.10, `ureq` 3.6, `kamadak-exif` 0.6.2).
+## [1.0.0] - 2026-12-16
 
 ### Added
 
@@ -22,6 +20,14 @@
 - `--info CMD` runs a command for each file and shows its output in the info overlay, like feh's `--info`; new `%F` and `%N` codes give the quoted path and name.
 - Video playback with sound through libmpv: videos appear in the file list; `p` pauses, `[` / `]` seek 5 seconds, `u` mutes. Releases ship an LGPL `libmpv-2.dll` built by the `libmpv` workflow (see `THIRD_PARTY_NOTICES.md`); not available in multi-window mode.
 - Animated GIFs now play, honouring frame delays, transparency, disposal, and loop counts. Animations over 512 MB decoded are shown as a still image.
+
+### Changed
+
+- Delete (`e`) on a network share, which has no Recycle Bin, now deletes the file permanently without Windows asking first; local drives still ask before a permanent delete. The menu item is now "Delete File". The prompt used to let the slideshow move on behind it.
+- Updated all Rust dependencies to their latest releases (`windows` 0.101, `walkdir` 3.1, `clap` 4.6.10, `ureq` 3.6, `kamadak-exif` 0.6.2).
+- Rotate-and-save is lossless for JPEGs with an EXIF orientation tag (only the tag is rewritten); other files are re-encoded.
+- Delete (`e`) now sends the image to the Recycle Bin.
+- Remote cache file names use a stable hash.
 
 ### Fixed
 
@@ -35,12 +41,9 @@
 - Save Copy now copies the file itself, so animation, quality, and metadata are kept. It never replaces an existing copy: if `name_copy.ext` exists it saves `name_copy2.ext`, and so on.
 - Deleting no longer removes the wrong list entry if the slideshow advances during a prompt.
 - `--move` works with paths over 260 characters.
-
-### Changed
-
-- Rotate-and-save is lossless for JPEGs with an EXIF orientation tag (only the tag is rewritten); other files are re-encoded.
-- Delete (`e`) now sends the image to the Recycle Bin.
-- Remote cache file names use a stable hash.
+- Deleting or leaving a video no longer flashes the image shown before the video (which may already have been deleted) before the next image appears.
+- After a delete (`e`), fehrust keeps keyboard focus; the shell's delete used to hand it to another window, so the next key went elsewhere.
+- The transparency checkerboard now rotates and flips with the image instead of staying in the unrotated shape.
 
 ## [0.3.0] - 2026-09-26
 
