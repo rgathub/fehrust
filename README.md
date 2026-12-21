@@ -40,6 +40,19 @@ Open With menu of the image and video formats it supports. It does not make itse
 default app for any of them; the uninstaller removes these entries again. Open a new terminal after installation for the
 updated `PATH` to take effect.
 
+Releases after 1.1.0 come with signed build provenance, which shows that a file was built by this
+repository's release workflow. To check a download with the [GitHub CLI](https://cli.github.com/), put in
+the version you downloaded:
+
+```powershell
+$version = "1.2.0"
+gh attestation verify "fehrust-$version-windows-x86_64-setup.exe" --repo rgathub/fehrust --signer-workflow rgathub/fehrust/.github/workflows/release.yml --source-ref "refs/tags/v$version"
+```
+
+For the ZIP, use `"fehrust-v$version-windows-x86_64.zip"` as the file name.
+
+This is not a Windows code signature, so SmartScreen may still warn about the installer.
+
 ## Requirements
 
 - Windows with the Windows Imaging Component (WIC) codecs needed for the image formats you want to open
@@ -467,4 +480,4 @@ Releases are Windows x86_64 GitHub Releases created by `.github/workflows/releas
    git push origin v1.0.2
    ```
 
-Pushing the tag starts the Windows release workflow. It builds and tests the project, downloads the libmpv DLL pinned in `third_party/libmpv.lock` (verifying its SHA-256 and running the video tests against it), packages `fehrust.exe`, `libmpv-2.dll`, `README.md`, `CHANGELOG.md`, `THIRD_PARTY_NOTICES.md`, and `LICENSE` into a versioned Windows ZIP, creates and validates the Inno Setup installer, and publishes both artifacts in a GitHub Release with generated release notes.
+Pushing the tag starts the Windows release workflow. It builds and tests the project, downloads the libmpv DLL pinned in `third_party/libmpv.lock` (verifying its SHA-256 and running the video tests against it), packages `fehrust.exe`, `libmpv-2.dll`, `README.md`, `CHANGELOG.md`, `THIRD_PARTY_NOTICES.md`, and `LICENSE` into a versioned Windows ZIP, creates and validates the Inno Setup installer, signs build provenance for both, and publishes them with the provenance file (`fehrust-v*.intoto.jsonl`) in a GitHub Release with generated release notes.

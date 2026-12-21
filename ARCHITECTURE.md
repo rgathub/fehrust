@@ -131,6 +131,6 @@ CI enforces formatting, clippy with warnings as errors, the tests, and at least 
 - **Release** (`release.yml`): runs on a `v*` tag.
   - A read-only job checks that the tag matches `Cargo.toml` and that the changelog has a section for it, runs clippy and `cargo audit`, builds and tests, and smoke-tests the binary.
   - The same job then builds the ZIP and the Inno Setup installer (`installer/fehrust.iss`), installs and uninstalls it to check the result, and uploads both files.
-  - A separate job with write access publishes the GitHub Release.
+  - A separate job with write access signs build provenance for both files and publishes the GitHub Release.
 
 The installer is per-user. It adds its folder to the user `PATH` as a `REG_EXPAND_SZ` value, and adds Open With entries for the image and video formats fehrust supports.
