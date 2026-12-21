@@ -378,4 +378,54 @@ mod tests {
         assert_eq!(view.handle_click(150.0, 10.0, 300.0), Some(1));
         assert_eq!(view.handle_click(500.0, 10.0, 300.0), None);
     }
+
+    #[test]
+    fn thumbnail_grid_with_no_files_has_no_height_or_scroll() {
+        let mut view = ThumbnailView::new(false);
+        assert_eq!(view.total_height(0, 300.0), 0.0);
+        view.scroll(100.0, 0, 300.0, 200.0);
+        assert_eq!(view.scroll_y, 0.0);
+    }
+
+    #[test]
+    fn thumbnail_grid_narrow_viewport_keeps_one_column() {
+        let view = ThumbnailView::new(false);
+        assert_eq!(view.cols_for(0.0), 1);
+        assert_eq!(view.cols_for(50.0), 1);
+        // 3 files in one column: 3 rows of 158 px.
+        assert_eq!(view.total_height(3, 50.0), 474.0);
+    }
+
+    #[test]
+    fn thumbnail_scroll_stays_at_zero_when_content_fits() {
+        let mut view = ThumbnailView::new(false);
+        view.scroll(50.0, 2, 300.0, 1000.0);
+        assert_eq!(view.scroll_y, 0.0);
+    }
+
+    #[test]
+    fn index_mode_uses_smaller_cells() {
+        let view = ThumbnailView::new(true);
+        // Index cells are 92 x 110 px.
+        assert_eq!(view.cols_for(300.0), 3);
+        assert_eq!(view.total_height(7, 300.0), 330.0);
+        assert_eq!(view.handle_click(95.0, 115.0, 300.0), Some(4));
+    }
+
+    #[test]
+    fn thumbnail_click_accounts_for_scroll() {
+        let mut view = ThumbnailView::new(false);
+        view.scroll(160.0, 10, 300.0, 200.0);
+        assert_eq!(view.handle_click(10.0, 10.0, 300.0), Some(2));
+    }
+
+    #[test]
+    fn thumbnail_click_past_last_row_is_left_to_the_caller() {
+        // handle_click does not know the file count; callers check the
+        // index against the list length.
+        let view = ThumbnailView::new(false);
+        assert_eq!(view.handle_click(10.0, 10_000.0, 300.0), Some(126));
+        // The gap right of the last column is not a cell.
+        assert_eq!(view.handle_click(290.0, 10.0, 300.0), None);
+    }
 }

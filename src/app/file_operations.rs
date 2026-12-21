@@ -180,13 +180,17 @@ fn delete_flags(network: bool) -> u16 {
 }
 
 /// Whether `path` (absolute, as `paths::for_shell` gives it) is on a network
-/// share: `\\server\share\...` or a mapped network drive. Other forms, such
+/// share: `\\server\share\...` (also in its `\\?\UNC\` form) or a mapped
+/// network drive. Other forms, such
 /// as `\\?\Volume{...}` or `\\.\C:`, count as local, so Windows still asks
 /// before a permanent delete there.
 fn is_network_path(path: &Path) -> bool {
     use std::os::windows::ffi::OsStrExt;
     use windows::Win32::Storage::FileSystem::GetDriveTypeW;
     let text = path.to_string_lossy();
+    if text.starts_with("\\\\?\\UNC\\") {
+        return true;
+    }
     if let Some(rest) = text.strip_prefix("\\\\") {
         return !rest.starts_with(['?', '.']);
     }
@@ -311,5 +315,23 @@ mod tests {
     fn recycle_file_reports_missing_file() {
         let dir = tempfile::tempdir().unwrap();
         assert!(recycle_file(&dir.path().join("missing.txt"), HWND::default()).is_err());
+    }
+
+    #[test]
+    fn verbatim_unc_paths_are_network_paths() {
+        assert!(is_network_path(Path::new(r"\\?\UNC\server\share\a.jpg")));
+        assert!(!is_network_path(Path::new(r"\\?\C:\a.jpg")));
+        assert!(!is_network_path(Path::new("")));
+        assert!(!is_network_path(Path::new(r"\a.jpg")));
+    }
+
+    #[test]
+    fn delete_flags_always_allow_undo_without_shell_confirmation() {
+        use windows::Win32::UI::Shell::{
+            FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FOF_WANTNUKEWARNING,
+        };
+        let always = (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI).0 as u16;
+        assert_eq!(delete_flags(true), always);
+        assert_eq!(delete_flags(false), always | FOF_WANTNUKEWARNING.0 as u16);
     }
 }

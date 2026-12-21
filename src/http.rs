@@ -94,6 +94,11 @@ pub fn fetch_image(url: &str) -> Result<PathBuf, String> {
 
 /// Evict oldest cache entries when total size exceeds the limit.
 fn evict_cache(cache_dir: &std::path::Path) {
+    evict_cache_to(cache_dir, MAX_CACHE_BYTES);
+}
+
+/// Delete the oldest files in `cache_dir` until it holds at most `max_bytes`.
+fn evict_cache_to(cache_dir: &std::path::Path, max_bytes: u64) {
     let entries: Vec<_> = match fs::read_dir(cache_dir) {
         Ok(rd) => rd.filter_map(|e| e.ok()).collect(),
         Err(_) => return,
@@ -112,7 +117,7 @@ fn evict_cache(cache_dir: &std::path::Path) {
         .collect();
 
     let total_size: u64 = files.iter().map(|(_, size, _)| size).sum();
-    if total_size <= MAX_CACHE_BYTES {
+    if total_size <= max_bytes {
         return;
     }
 
@@ -120,7 +125,7 @@ fn evict_cache(cache_dir: &std::path::Path) {
     files.sort_by_key(|(_, _, mtime)| *mtime);
 
     let mut freed = 0u64;
-    let to_free = total_size - MAX_CACHE_BYTES;
+    let to_free = total_size - max_bytes;
     for (path, size, _) in &files {
         if freed >= to_free {
             break;
@@ -221,5 +226,43 @@ mod tests {
         evict_cache(temp.path());
         evict_cache(&temp.path().join("missing"));
         assert!(nested.is_dir());
+    }
+
+    #[test]
+    fn evict_cache_removes_oldest_files_first() {
+        use std::time::{Duration, SystemTime};
+        let temp = tempfile::tempdir().unwrap();
+        let base = SystemTime::now() - Duration::from_secs(3600);
+        let names = ["oldest.jpg", "old.jpg", "new.jpg", "newest.jpg"];
+        for (i, name) in names.iter().enumerate() {
+            let path = temp.path().join(name);
+            std::fs::write(&path, [0u8; 100]).unwrap();
+            let file = std::fs::File::options().write(true).open(&path).unwrap();
+            file.set_modified(base + Duration::from_secs(60 * i as u64))
+                .unwrap();
+        }
+
+        // 400 bytes held, 250 allowed: the two oldest go.
+        evict_cache_to(temp.path(), 250);
+        let exists = |name: &str| temp.path().join(name).exists();
+        assert!(!exists("oldest.jpg"));
+        assert!(!exists("old.jpg"));
+        assert!(exists("new.jpg"));
+        assert!(exists("newest.jpg"));
+
+        // Under the limit: nothing more is removed.
+        evict_cache_to(temp.path(), 250);
+        assert!(exists("new.jpg"));
+        assert!(exists("newest.jpg"));
+    }
+
+    #[test]
+    fn evict_cache_keeps_files_at_exactly_the_limit() {
+        let temp = tempfile::tempdir().unwrap();
+        std::fs::write(temp.path().join("a.jpg"), [0u8; 100]).unwrap();
+        std::fs::write(temp.path().join("b.jpg"), [0u8; 100]).unwrap();
+        evict_cache_to(temp.path(), 200);
+        assert!(temp.path().join("a.jpg").exists());
+        assert!(temp.path().join("b.jpg").exists());
     }
 }

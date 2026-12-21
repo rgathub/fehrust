@@ -38,7 +38,7 @@ updated `PATH` to take effect.
 
 - Windows with the Windows Imaging Component (WIC) codecs needed for the image formats you want to open
 - Windows x86_64 for the released binaries
-- Rust stable toolchain 1.85 or newer (edition 2024) for building from source
+- Rust stable toolchain 1.88 or newer (edition 2024) for building from source
 
 fehrust currently supports Windows only. The release workflow targets
 `windows-latest` and produces x86_64 binaries; other architectures and
@@ -161,10 +161,22 @@ fehrust -F -D 10 'C:\Photos'
 | `w` | Set current image as desktop wallpaper |
 | `Del` | Remove image from list (not from disk) |
 | `e` | Delete the current file: to the Recycle Bin where possible. On a network share (no Recycle Bin) it is deleted permanently without a prompt; on a local drive Windows asks first if the file can't go to the Recycle Bin |
+| `Shift+Del` | Same as `e`: delete the current file from disk (to the Recycle Bin where possible) |
 | `m` | Move current image to the `--move` directory |
 | `Enter` | Execute default action (`--action`) |
 | `1`–`9` | Execute custom action (`--action1` through `--action9`) |
 | `q` | Quit |
+
+### Thumbnail and index mode
+
+| Key | Action |
+|-----|--------|
+| `←` / `→` | Select previous / next thumbnail |
+| `↑` / `↓` | Select the thumbnail one row up / down |
+| `Home` | Select the first thumbnail and scroll to the top |
+| `End` | Select the last thumbnail |
+| `Enter` | Open the selected image in the normal viewer |
+| `Escape` / `q` | Quit |
 
 ### Mouse
 
@@ -318,7 +330,7 @@ src/
 ├── filewatcher.rs    Directory change notification (Win32)
 ├── http.rs           HTTP/HTTPS image fetching with temp-file caching
 ├── jpeg_rotate.rs    Rotate-and-save (EXIF orientation or WIC re-encode)
-├── slideshow.rs      Slideshow timer logic
+├── slideshow.rs      Placeholder for future slideshow logic (timer: app/navigation.rs)
 └── config.rs         CLI options (clap), enums, geometry parsing
 ```
 
@@ -357,16 +369,29 @@ cargo llvm-cov --all-features --workspace --summary-only
 cargo build --release
 ```
 
-The CLI tests cover help, version, list, and `--customlist` modes. The
-Windows-only integration tests exercise the CLI `--loadable` path with a small
-fixture and verify fixture handling, and `ui_smoke_test` opens a real window.
-The video playback tests need libmpv and are marked ignored; point
-`FEHRUST_MPV_DIR` at the folder holding `libmpv-2.dll` and run
-`cargo test -- --ignored`. They are run with:
+The CLI tests (`tests/cli_test.rs`) cover help, version, list, and
+`--customlist` modes. The `image_loader_test` integration test exercises the
+CLI `--loadable` path with a small fixture and verifies fixture handling; run
+it on its own with:
 
 ```powershell
 cargo test --test image_loader_test
 ```
+
+`ui_smoke_test` opens a real window. It is skipped under coverage runs
+(`cargo llvm-cov`), where it is marked ignored.
+
+The libmpv video playback tests are unit tests in `src/video/player.rs` and are
+marked ignored because they need `libmpv-2.dll`. Point `FEHRUST_MPV_DIR` at the
+folder holding the DLL and run the ignored tests:
+
+```powershell
+$env:FEHRUST_MPV_DIR = "C:\path\to\mpv"
+cargo test video:: -- --ignored
+```
+
+Plain `cargo test -- --ignored` also runs the other ignored tests, one of which
+puts a temporary file in the real Recycle Bin.
 
 CI also generates and uploads an LCOV coverage artifact on every push and
 pull request. Install `cargo-llvm-cov` with
@@ -405,7 +430,7 @@ fehrust is licensed under the [MIT License](LICENSE). See
 
 Releases are Windows x86_64 GitHub Releases created by `.github/workflows/release.yml`.
 
-1. Choose the next semantic version, such as `0.2.2`.
+1. Choose the next semantic version, such as `1.0.1`.
 2. Update the `version` field in `Cargo.toml`.
 3. Run `cargo check` so `Cargo.lock` records the new package version.
 4. Run the formatting, lint, build, and test commands from [Development and Testing](#development-and-testing).
@@ -413,7 +438,7 @@ Releases are Windows x86_64 GitHub Releases created by `.github/workflows/releas
 
    ```powershell
    git add Cargo.toml Cargo.lock
-   git commit -m "Release v0.2.2"
+   git commit -m "Release v1.0.1"
    git push origin main
    ```
 
@@ -421,8 +446,8 @@ Releases are Windows x86_64 GitHub Releases created by `.github/workflows/releas
 7. Create and push an annotated `v*` tag:
 
    ```powershell
-   git tag -a v0.2.2 -m "Release v0.2.2"
-   git push origin v0.2.2
+   git tag -a v1.0.1 -m "Release v1.0.1"
+   git push origin v1.0.1
    ```
 
 Pushing the tag starts the Windows release workflow. It builds and tests the project, downloads the libmpv DLL pinned in `third_party/libmpv.lock` (verifying its SHA-256 and running the video tests against it), packages `fehrust.exe`, `libmpv-2.dll`, `README.md`, `CHANGELOG.md`, `THIRD_PARTY_NOTICES.md`, and `LICENSE` into a versioned Windows ZIP, creates and validates the Inno Setup installer, and publishes both artifacts in a GitHub Release with generated release notes.
