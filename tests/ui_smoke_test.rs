@@ -7,8 +7,8 @@ use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetClassNameW, GetShellWindow, GetWindowRect, GetWindowThreadProcessId, HWND_TOP,
-    IsWindowVisible, SWP_NOMOVE, SWP_NOZORDER, SendMessageW, SetWindowPos, WM_CLOSE,
+    EnumWindows, GetClassNameW, GetWindowRect, GetWindowThreadProcessId, HWND_TOP, IsWindowVisible,
+    SWP_NOMOVE, SWP_NOZORDER, SendMessageW, SetWindowPos, WM_CLOSE,
 };
 use windows::core::BOOL;
 
@@ -43,10 +43,35 @@ fn find_main_window(pid: u32) -> Option<HWND> {
     search.found
 }
 
-/// Whether this process can show windows: false in a service or SSH
-/// session, which has no interactive desktop.
+/// Whether this process can show windows. Only the window station named
+/// `WinSta0` is interactive; services and SSH sessions get another one.
+/// (Whether Explorer runs doesn't matter: windows show without it.)
 fn has_interactive_desktop() -> bool {
-    !unsafe { GetShellWindow() }.is_invalid()
+    use windows::Win32::System::StationsAndDesktops::{
+        GetProcessWindowStation, GetUserObjectInformationW, UOI_NAME,
+    };
+    let Ok(station) = (unsafe { GetProcessWindowStation() }) else {
+        return false;
+    };
+    let mut name = [0u16; 64];
+    let mut needed = 0;
+    let read = unsafe {
+        GetUserObjectInformationW(
+            windows::Win32::Foundation::HANDLE(station.0),
+            UOI_NAME,
+            Some(name.as_mut_ptr().cast()),
+            std::mem::size_of_val(&name) as u32,
+            Some(&mut needed),
+        )
+    };
+    if read.is_err() {
+        return false;
+    }
+    let len = name
+        .iter()
+        .position(|&unit| unit == 0)
+        .unwrap_or(name.len());
+    String::from_utf16_lossy(&name[..len]).eq_ignore_ascii_case("WinSta0")
 }
 
 fn stop_process(child: &mut Child, hwnd: Option<HWND>) {
