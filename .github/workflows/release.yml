@@ -16,11 +16,13 @@ jobs:
     name: Build Release
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
 
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
@@ -48,7 +50,7 @@ jobs:
 
       - name: Install Inno Setup
         shell: pwsh
-        run: choco install innosetup --no-progress --yes
+        run: choco install innosetup --version 6.6.1 --no-progress --yes
 
       - name: Package release
         shell: pwsh
@@ -130,6 +132,13 @@ jobs:
           if (-not (($userPath -split ";" | ForEach-Object { $_.TrimEnd("\") }) -contains $installDir.TrimEnd("\"))) {
             throw "The installation directory was not added to the user PATH."
           }
+          $environmentKey = Get-Item "HKCU:\Environment"
+          if ($environmentKey.GetValueNames() -contains "Path") {
+            $pathKind = $environmentKey.GetValueKind("Path")
+            if ($pathKind -ne [Microsoft.Win32.RegistryValueKind]::ExpandString) {
+              throw "The user PATH is $pathKind after install; it must stay REG_EXPAND_SZ so entries like %USERPROFILE% expand."
+            }
+          }
 
           $uninstall = Start-Process -FilePath $uninstaller -ArgumentList @(
             "/VERYSILENT",
@@ -164,9 +173,16 @@ jobs:
           if (($userPath -split ";" | ForEach-Object { $_.TrimEnd("\") }) -contains $installDir.TrimEnd("\")) {
             throw "The installation directory remains in the user PATH."
           }
+          $environmentKey = Get-Item "HKCU:\Environment"
+          if ($environmentKey.GetValueNames() -contains "Path") {
+            $pathKind = $environmentKey.GetValueKind("Path")
+            if ($pathKind -ne [Microsoft.Win32.RegistryValueKind]::ExpandString) {
+              throw "The user PATH is $pathKind after uninstall; it must stay REG_EXPAND_SZ so entries like %USERPROFILE% expand."
+            }
+          }
 
       - name: Publish release archive and setup installer
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
         with:
           generate_release_notes: true
           files: |

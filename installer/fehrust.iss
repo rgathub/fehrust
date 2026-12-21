@@ -125,7 +125,7 @@ begin
   else
     NewPath := InstallDirectory;
 
-  RegWriteStringValue(HKEY_CURRENT_USER, UserEnvironmentKey, UserPathValue, NewPath);
+  RegWriteExpandStringValue(HKEY_CURRENT_USER, UserEnvironmentKey, UserPathValue, NewPath);
 end;
 
 procedure RemoveInstallDirectoryFromUserPath;
@@ -153,7 +153,7 @@ begin
   if NewPath = '' then
     RegDeleteValue(HKEY_CURRENT_USER, UserEnvironmentKey, UserPathValue)
   else
-    RegWriteStringValue(HKEY_CURRENT_USER, UserEnvironmentKey, UserPathValue, NewPath);
+    RegWriteExpandStringValue(HKEY_CURRENT_USER, UserEnvironmentKey, UserPathValue, NewPath);
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
