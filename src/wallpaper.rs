@@ -61,11 +61,16 @@ fn registry_style(mode: WallpaperMode) -> (&'static str, &'static str) {
 }
 
 fn set_registry_wallpaper_style(style: &str, tile: &str) -> Result<()> {
+    write_wallpaper_style(HKEY_CURRENT_USER, "Control Panel\\Desktop", style, tile)
+}
+
+/// Writes the two style values under `root\subkey`, which must exist.
+fn write_wallpaper_style(root: HKEY, subkey: &str, style: &str, tile: &str) -> Result<()> {
     unsafe {
-        let subkey: Vec<u16> = "Control Panel\\Desktop\0".encode_utf16().collect();
+        let subkey: Vec<u16> = subkey.encode_utf16().chain([0]).collect();
         let mut hkey = HKEY::default();
         RegOpenKeyExW(
-            HKEY_CURRENT_USER,
+            root,
             PCWSTR(subkey.as_ptr()),
             Some(0),
             KEY_SET_VALUE,
@@ -120,7 +125,87 @@ fn reg_sz_bytes(value: &str) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
-    use super::{WallpaperMode, reg_sz_bytes, registry_style};
+    use super::*;
+
+    /// A fresh key under `HKCU\Software`, deleted with everything in it on drop.
+    struct ScratchKey(String);
+
+    impl ScratchKey {
+        fn new() -> Self {
+            let name = format!(
+                "Software\\fehrust-test-{}-{:?}",
+                std::process::id(),
+                std::thread::current().id()
+            );
+            let wide: Vec<u16> = name.encode_utf16().chain([0]).collect();
+            let mut hkey = HKEY::default();
+            unsafe {
+                RegCreateKeyW(HKEY_CURRENT_USER, PCWSTR(wide.as_ptr()), &mut hkey)
+                    .ok()
+                    .unwrap();
+                let _ = RegCloseKey(hkey);
+            }
+            Self(name)
+        }
+
+        fn read(&self, value: &str) -> String {
+            let key: Vec<u16> = self.0.encode_utf16().chain([0]).collect();
+            let value: Vec<u16> = value.encode_utf16().chain([0]).collect();
+            let mut buffer = [0u16; 32];
+            let mut size = std::mem::size_of_val(&buffer) as u32;
+            let mut kind = REG_VALUE_TYPE::default();
+            unsafe {
+                RegGetValueW(
+                    HKEY_CURRENT_USER,
+                    PCWSTR(key.as_ptr()),
+                    PCWSTR(value.as_ptr()),
+                    RRF_RT_ANY,
+                    Some(&mut kind),
+                    Some(buffer.as_mut_ptr().cast()),
+                    Some(&mut size),
+                )
+                .ok()
+                .unwrap();
+            }
+            assert_eq!(kind, REG_SZ);
+            let units = size as usize / 2;
+            String::from_utf16(&buffer[..units.saturating_sub(1)]).unwrap()
+        }
+    }
+
+    impl Drop for ScratchKey {
+        fn drop(&mut self) {
+            let wide: Vec<u16> = self.0.encode_utf16().chain([0]).collect();
+            unsafe {
+                let _ = RegDeleteTreeW(HKEY_CURRENT_USER, PCWSTR(wide.as_ptr()));
+            }
+        }
+    }
+
+    #[test]
+    fn writes_both_style_values_as_strings() {
+        let key = ScratchKey::new();
+        for mode in [WallpaperMode::Fill, WallpaperMode::Tile] {
+            let (style, tile) = registry_style(mode);
+            write_wallpaper_style(HKEY_CURRENT_USER, &key.0, style, tile).unwrap();
+            assert_eq!(key.read("WallpaperStyle"), style);
+            assert_eq!(key.read("TileWallpaper"), tile);
+        }
+    }
+
+    #[test]
+    fn writing_styles_to_a_missing_key_fails() {
+        let missing = "Software\\fehrust-test-no-such-key\\inner";
+        assert!(write_wallpaper_style(HKEY_CURRENT_USER, missing, "0", "0").is_err());
+    }
+
+    #[test]
+    fn a_missing_image_is_refused_before_anything_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let error =
+            set_wallpaper(&dir.path().join("missing.jpg"), WallpaperMode::Fill).unwrap_err();
+        assert!(error.message().contains("Cannot resolve path"), "{error}");
+    }
 
     #[test]
     fn reg_sz_bytes_is_utf16_with_terminator() {

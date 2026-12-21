@@ -34,8 +34,9 @@ The release binary is `target\release\fehrust.exe`.
 
 For end-user installation, download the `fehrust-*-windows-x86_64-setup.exe` installer from
 the [GitHub Releases](https://github.com/rgathub/fehrust/releases) page. It installs fehrust
-per-user, adds its install directory to the user `PATH`, and can register supported image
-formats in the Windows Open With menu. Open a new terminal after installation for the
+per-user, adds its install directory to the user `PATH`, and adds fehrust to the Windows
+Open With menu of the image and video formats it supports. It does not make itself the
+default app for any of them; the uninstaller removes these entries again. Open a new terminal after installation for the
 updated `PATH` to take effect.
 
 ## Requirements

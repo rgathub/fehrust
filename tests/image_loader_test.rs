@@ -19,23 +19,60 @@ mod tests {
             .stdout(predicates::str::contains(expected_path));
     }
 
-    #[test]
-    fn test_filesize_reasonable() {
-        use std::fs;
-
-        let path = PathBuf::from("tests/fixtures/test_1x1.png");
-        let metadata = fs::metadata(&path).expect("Failed to get file metadata");
-        let size = metadata.len();
-
-        // 70 bytes for a 1x1 PNG is reasonable (67 bytes header + minimal data)
-        assert!(size > 50 && size < 200);
+    fn list(paths: &[&str]) -> String {
+        let output = Command::cargo_bin("fehrust")
+            .unwrap()
+            .arg("--list")
+            .args(paths)
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        String::from_utf8(output.stdout).unwrap()
     }
 
     #[test]
-    fn test_directory_exists() {
-        let fixtures_path = PathBuf::from("tests/fixtures");
-        assert!(fixtures_path.exists());
-        assert!(fixtures_path.is_dir());
+    fn list_reports_the_decoded_size_of_each_format() {
+        let output = list(&[
+            "tests/fixtures/test_1x1.png",
+            "tests/fixtures/no_orientation.jpg",
+            "tests/fixtures/orientation_6.tif",
+        ]);
+        for (name, size) in [
+            ("test_1x1.png", "1x1"),
+            ("no_orientation.jpg", "32x16"),
+            ("orientation_6.tif", "2x1"),
+        ] {
+            let line = output
+                .lines()
+                .find(|line| line.contains(name))
+                .unwrap_or_else(|| panic!("{name} missing from:\n{output}"));
+            assert_eq!(line.split('\t').nth(1), Some(size), "{line}");
+        }
+    }
+
+    #[test]
+    fn loadable_and_unloadable_split_images_from_other_files() {
+        let dir = tempfile::tempdir().unwrap();
+        // An image name with nothing an image decoder can read.
+        let broken = dir.path().join("broken.png");
+        std::fs::write(&broken, b"not a png").unwrap();
+        let png = "tests/fixtures/test_1x1.png";
+        let run = |flag: &str| {
+            let output = Command::cargo_bin("fehrust")
+                .unwrap()
+                .arg(flag)
+                .arg(png)
+                .arg(&broken)
+                .output()
+                .unwrap();
+            String::from_utf8(output.stdout).unwrap()
+        };
+        let loadable = run("--loadable");
+        assert!(loadable.contains("test_1x1.png"), "{loadable}");
+        assert!(!loadable.contains("broken.png"), "{loadable}");
+        let unloadable = run("--unloadable");
+        assert!(unloadable.contains("broken.png"), "{unloadable}");
+        assert!(!unloadable.contains("test_1x1.png"), "{unloadable}");
     }
 }
 

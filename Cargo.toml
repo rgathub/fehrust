@@ -6,7 +6,6 @@ rust-version = "1.88"
 description = "A Windows-native image viewer inspired by feh"
 license = "MIT"
 repository = "https://github.com/rgathub/fehrust"
-homepage = "https://github.com/rgathub/fehrust"
 keywords = ["image-viewer", "windows", "win32", "direct2d"]
 categories = ["command-line-utilities", "multimedia"]
 
@@ -59,3 +58,8 @@ features = [
 tempfile = "3.27.0"
 assert_cmd = "2.2.2"
 predicates = "3.1.4"
+
+# Only the UI smoke test needs this, to tell whether it can show a window.
+[dev-dependencies.windows]
+version = "0.101.0"
+features = ["Win32_System_StationsAndDesktops"]
