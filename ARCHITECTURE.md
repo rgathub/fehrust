@@ -6,7 +6,7 @@ This document explains how the pieces fit together. The README covers usage. `do
 
 ## Startup
 
-`main.rs` parses the command line into `config::Options` (clap) and calls `app::run`.
+`main.rs` parses the command line into `config::Options` (clap) and calls `app::run` (in `src/app/modes.rs`).
 
 - **List modes** (`--list`, `--customlist`, `--loadable`, `--unloadable`) collect the files, print one line per file to stdout and exit. They open no window.
 - **`--multiwindow`**: `app::run_multiwindow` opens one window per image, each with its own `AppState`.
@@ -23,13 +23,13 @@ All application state lives on **one UI thread**. `AppState` (`src/app.rs`) hold
 | File | Concern |
 |---|---|
 | `loading.rs` | decoding, remote images, recursive discovery, list reloads |
-| `navigation.rs` | next/previous, zoom to fit |
+| `navigation.rs` | next/previous, zoom to fit, painting a frame, resize, timers |
 | `file_operations.rs` | delete, move, save a copy |
 | `video.rs` | the libmpv player |
 | `info.rs` | `--info` |
 | `animation.rs` | animated GIF playback |
-| `modes.rs` | thumbnail mode |
-| `rendering.rs` | drawing a frame |
+| `modes.rs` | startup (`app::run`): list modes, window creation, thumbnail setup |
+| `rendering.rs` | the window title |
 
 `window.rs` holds the window procedure. It gets the `AppState` pointer from `GWLP_USERDATA` and dispatches each message to `AppState`, `input.rs` or `menu.rs`.
 
