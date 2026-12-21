@@ -1,6 +1,7 @@
 # fehrust
 
 [![Open Source Helpers](https://codetriage.com/rgathub/fehrust/badges/users.svg)](https://codetriage.com/rgathub/fehrust)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/rgathub/fehrust/badge)](https://scorecard.dev/viewer/?uri=github.com/rgathub/fehrust)
 
 A fast, keyboard-driven image viewer for **Windows**, inspired by [feh](https://feh.finalrewind.org/). Built in Rust using native Windows APIs (Win32, Direct2D, WIC, DirectWrite) — no cross-platform GUI toolkit, no Electron, no bloat.
 
@@ -39,6 +40,19 @@ per-user, adds its install directory to the user `PATH`, and adds fehrust to the
 Open With menu of the image and video formats it supports. It does not make itself the
 default app for any of them; the uninstaller removes these entries again. Open a new terminal after installation for the
 updated `PATH` to take effect.
+
+Releases after 1.1.0 come with signed build provenance, which shows that a file was built by this
+repository's release workflow. To check a download with the [GitHub CLI](https://cli.github.com/), put in
+the version you downloaded:
+
+```powershell
+$version = "1.2.0"
+gh attestation verify "fehrust-$version-windows-x86_64-setup.exe" --repo rgathub/fehrust --signer-workflow rgathub/fehrust/.github/workflows/release.yml --source-ref "refs/tags/v$version"
+```
+
+For the ZIP, use `"fehrust-v$version-windows-x86_64.zip"` as the file name. For ARM64, replace `x86_64` with `arm64`.
+
+This is not a Windows code signature, so SmartScreen may still warn about the installer.
 
 ## Requirements
 
@@ -469,4 +483,4 @@ Releases are Windows x86_64 and ARM64 GitHub Releases created by `.github/workfl
    git push origin v1.0.2
    ```
 
-Pushing the tag starts the Windows release workflow. On an x86_64 and an ARM64 runner, it builds and tests the project, downloads the libmpv DLL pinned in that architecture's lock file (verifying its SHA-256 and running the video tests against it), packages `fehrust.exe`, `libmpv-2.dll`, `README.md`, `CHANGELOG.md`, `THIRD_PARTY_NOTICES.md`, and `LICENSE` into a versioned Windows ZIP, creates and validates the Inno Setup installer, and, once both architectures pass, publishes all four files in a GitHub Release with generated release notes.
+Pushing the tag starts the Windows release workflow. On an x86_64 and an ARM64 runner, it builds and tests the project, downloads the libmpv DLL pinned in that architecture's lock file (verifying its SHA-256 and running the video tests against it), packages `fehrust.exe`, `libmpv-2.dll`, `README.md`, `CHANGELOG.md`, `THIRD_PARTY_NOTICES.md`, and `LICENSE` into a versioned Windows ZIP, creates and validates the Inno Setup installer, and, once both architectures pass, signs build provenance for all four files and publishes them with the provenance file (`fehrust-v*.intoto.jsonl`) in a GitHub Release with generated release notes.
