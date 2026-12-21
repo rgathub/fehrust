@@ -41,11 +41,15 @@ default app for any of them; the uninstaller removes these entries again. Open a
 updated `PATH` to take effect.
 
 Releases after 1.1.0 come with signed build provenance, which shows that a file was built by this
-repository's release workflow. To check a download with the [GitHub CLI](https://cli.github.com/):
+repository's release workflow. To check a download with the [GitHub CLI](https://cli.github.com/), put in
+the version you downloaded:
 
 ```powershell
-gh attestation verify <downloaded-file> --repo rgathub/fehrust --signer-workflow rgathub/fehrust/.github/workflows/release.yml
+$version = "1.2.0"
+gh attestation verify "fehrust-$version-windows-x86_64-setup.exe" --repo rgathub/fehrust --signer-workflow rgathub/fehrust/.github/workflows/release.yml --source-ref "refs/tags/v$version"
 ```
+
+For the ZIP, use `"fehrust-v$version-windows-x86_64.zip"` as the file name.
 
 This is not a Windows code signature, so SmartScreen may still warn about the installer.
 
