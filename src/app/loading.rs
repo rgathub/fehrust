@@ -128,7 +128,7 @@ impl AppState {
                     }
                 }
             });
-            self.worker_handles.push(handle);
+            self.track_worker(handle);
         }
 
         self.refresh_watcher();
@@ -170,7 +170,12 @@ impl AppState {
                     let image = match self.image_loader.loaded_from_pixels(decoded) {
                         Ok(image) => image,
                         Err(error) => {
-                            eprintln!("Failed to create WIC image: {error}");
+                            let message = format!("Failed to create WIC image: {error}");
+                            eprintln!("{message}");
+                            self.current_image = None;
+                            self.status_message = Some(message);
+                            self.update_title();
+                            window::invalidate(hwnd);
                             continue;
                         }
                     };
@@ -183,11 +188,8 @@ impl AppState {
                     self.current_image = Some(image);
                     self.metrics
                         .trace("image_shown", format_args!("path={}", path.display()));
-                    self.zoom_to_fit();
-                    if let Some(animation) = animation {
-                        self.start_animation(animation);
-                    }
-
+                    // Apply the EXIF orientation first: fitting depends on
+                    // whether the image is shown a quarter turn round.
                     if let Some(ref exif) = self.current_exif
                         && exif.orientation != 1
                     {
@@ -195,6 +197,10 @@ impl AppState {
                         self.rotation = rot;
                         self.flip_h = fh;
                         self.flip_v = fv;
+                    }
+                    self.zoom_to_fit();
+                    if let Some(animation) = animation {
+                        self.start_animation(animation);
                     }
                 }
                 Err(error) => {
@@ -253,7 +259,11 @@ impl AppState {
                         }
                     }
                 });
-                self.worker_handles.push(handle);
+                // Not joined at exit: a fetch can block for its whole
+                // timeout. The thread ends by itself once the window is
+                // gone (sending to the dropped receiver fails), or with the
+                // process.
+                drop(handle);
             }
         }
 
@@ -303,6 +313,13 @@ impl AppState {
                 &format!("items={item_count}"),
             );
         });
+        self.track_worker(handle);
+    }
+
+    /// Keeps a worker to join at exit, first forgetting workers that have
+    /// already finished, so a long slideshow does not keep one per image.
+    pub(super) fn track_worker(&mut self, handle: thread::JoinHandle<()>) {
+        self.worker_handles.retain(|worker| !worker.is_finished());
         self.worker_handles.push(handle);
     }
 
@@ -318,32 +335,19 @@ impl AppState {
     }
 
     pub fn process_remote_images(&mut self, hwnd: HWND) {
-        let mut added = false;
+        let mut new_files = Vec::new();
         while let Ok(result) = self.remote_image_rx.try_recv() {
             match result {
                 Ok(file) => {
                     if self.accepts_dimensions(&file) {
-                        self.filelist.append(file);
-                        added = true;
+                        new_files.push(file);
                     }
                 }
                 Err(error) => eprintln!("{error}"),
             }
         }
-        if added {
-            self.thumbnail_view
-                .as_mut()
-                .map(crate::thumbnail::ThumbnailView::clear_cache);
-            let current_path = self.filelist.current().map(|file| file.path.clone());
-            if self.options.randomize {
-                self.filelist.randomize();
-            } else {
-                self.filelist
-                    .sort_by(&self.options.sort, self.options.reverse);
-            }
-            if let Some(path) = current_path {
-                self.filelist.jump_to(&path.to_string_lossy());
-            }
+        if !new_files.is_empty() {
+            self.merge_new_files(new_files);
             if self.needs_reload_after_batch() {
                 self.load_current_image();
             }
@@ -353,7 +357,7 @@ impl AppState {
     }
 
     pub fn process_discovered_files(&mut self, hwnd: HWND) {
-        let mut added = false;
+        let mut new_files = Vec::new();
         let mut finished = false;
         let mut known: Option<std::collections::HashSet<PathBuf>> = None;
         while let Ok(message) = self.discovery_rx.try_recv() {
@@ -368,13 +372,20 @@ impl AppState {
                     .map(|f| f.path.clone())
                     .collect()
             });
-            if !known.contains(&file.path) && self.accepts_dimensions(&file) {
+            if !known.contains(&file.path)
+                && !self.removed_from_list.contains(&file.path)
+                && self.accepts_dimensions(&file)
+            {
                 known.insert(file.path.clone());
-                self.filelist.append(file);
-                added = true;
+                new_files.push(file);
             }
         }
         if self.scanning {
+            // The first scan is sorted or shuffled once, when it finishes.
+            let added = !new_files.is_empty();
+            for file in new_files {
+                self.filelist.append(file);
+            }
             if finished {
                 self.finish_scan(hwnd);
             } else if added {
@@ -383,22 +394,10 @@ impl AppState {
             }
             return;
         }
-        if !added {
+        if new_files.is_empty() {
             return;
         }
-        self.thumbnail_view
-            .as_mut()
-            .map(crate::thumbnail::ThumbnailView::clear_cache);
-        let current_path = self.filelist.current().map(|file| file.path.clone());
-        if self.options.randomize {
-            self.filelist.randomize();
-        } else {
-            self.filelist
-                .sort_by(&self.options.sort, self.options.reverse);
-        }
-        if let Some(path) = current_path {
-            self.filelist.jump_to(&path.to_string_lossy());
-        }
+        self.merge_new_files(new_files);
         if self.needs_reload_after_batch() {
             self.load_current_image();
         }
@@ -431,6 +430,70 @@ impl AppState {
             self.load_current_image();
         }
         self.reset_slideshow_timer(hwnd);
+        self.update_title();
+        window::invalidate(hwnd);
+    }
+
+    /// Adds files that arrived after the list was built (remote images, a
+    /// rescan), keeping the current file selected. With `-z` only the new
+    /// files are shuffled in, ahead of the current one: reshuffling the
+    /// whole list would make Next/Prev repeat and skip images.
+    fn merge_new_files(&mut self, new_files: Vec<crate::filelist::FehFile>) {
+        self.thumbnail_view
+            .as_mut()
+            .map(crate::thumbnail::ThumbnailView::clear_cache);
+        if self.options.randomize {
+            self.filelist.insert_shuffled(new_files);
+            return;
+        }
+        let current_path = self.filelist.current().map(|file| file.path.clone());
+        for file in new_files {
+            self.filelist.append(file);
+        }
+        self.filelist
+            .sort_by(&self.options.sort, self.options.reverse);
+        if let Some(path) = current_path {
+            self.filelist.jump_to(&path.to_string_lossy());
+        }
+    }
+
+    /// `--auto-reload`: the watched folder changed. Drops files that are
+    /// gone and adds new ones, keeping the list's order, filters and the
+    /// image on screen; the image is reloaded only if it was removed.
+    pub fn reload_file_list(&mut self, hwnd: HWND) {
+        let kept_current = self.filelist.retain_existing();
+        if self.options.recursive {
+            // The scan adds new files and skips known ones.
+            self.start_recursive_discovery(hwnd);
+        } else {
+            let known: std::collections::HashSet<PathBuf> = self
+                .filelist
+                .files()
+                .iter()
+                .map(|file| file.path.clone())
+                .collect();
+            let new_files: Vec<_> =
+                crate::filelist::FileList::collect_local(&self.options.files, false)
+                    .files()
+                    .iter()
+                    .filter(|file| {
+                        !known.contains(&file.path)
+                            && !self.removed_from_list.contains(&file.path)
+                            && self.accepts_dimensions(file)
+                    })
+                    .cloned()
+                    .collect();
+            if !new_files.is_empty() {
+                self.merge_new_files(new_files);
+            }
+        }
+        if self.filelist.is_empty() {
+            self.release_video_file();
+            self.current_image = None;
+            self.renderer.clear_bitmap();
+        } else if !kept_current {
+            self.load_current_image();
+        }
         self.update_title();
         window::invalidate(hwnd);
     }

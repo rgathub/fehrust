@@ -204,6 +204,9 @@ impl ImageLoader {
     }
 
     fn reencode_rotated(&self, path: &Path, direction: RotateDirection) -> Result<()> {
+        // Rewrite the file a symlink points to, not the link itself.
+        let resolved = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        let path = resolved.as_path();
         // The new file has no orientation tag, so bake in the orientation the
         // viewer was applying, on top of the requested turn.
         let orientation = read_exif(path).map_or(1, |info| info.orientation);
@@ -262,10 +265,33 @@ impl ImageLoader {
             encoder.Commit()?;
         }
 
-        std::fs::rename(&tmp_path, path)
+        replace_file(path, &tmp_path)
             .map_err(|e| Error::new(E_FAIL, format!("Failed to replace file: {e}")))?;
         tmp_guard.0 = None;
         Ok(())
+    }
+}
+
+/// Puts `replacement` in place of `original`. `ReplaceFileW` keeps the
+/// original's creation time, security settings and alternate streams, which
+/// a plain rename would drop; a rename is the fallback where it fails.
+fn replace_file(original: &Path, replacement: &Path) -> std::io::Result<()> {
+    use windows::Win32::Storage::FileSystem::{REPLACE_FILE_FLAGS, ReplaceFileW};
+    let original_w = wide(original);
+    let replacement_w = wide(replacement);
+    let replaced = unsafe {
+        ReplaceFileW(
+            PCWSTR(original_w.as_ptr()),
+            PCWSTR(replacement_w.as_ptr()),
+            PCWSTR::null(),
+            REPLACE_FILE_FLAGS(0),
+            None,
+            None,
+        )
+    };
+    match replaced {
+        Ok(()) => Ok(()),
+        Err(_) => std::fs::rename(replacement, original),
     }
 }
 
@@ -273,6 +299,37 @@ impl ImageLoader {
 mod tests {
     use super::RotateDirection::*;
     use super::*;
+
+    #[test]
+    fn replace_file_swaps_contents_and_keeps_creation_time() {
+        use std::time::{Duration, SystemTime};
+        let dir = tempfile::tempdir().unwrap();
+        let original = dir.path().join("photo.jpg");
+        let replacement = dir.path().join("photo.jpg.tmp");
+        std::fs::write(&original, b"old").unwrap();
+        let created = SystemTime::now() - Duration::from_secs(86_400 * 30);
+        {
+            use std::os::windows::fs::FileTimesExt;
+            let file = std::fs::File::options()
+                .write(true)
+                .open(&original)
+                .unwrap();
+            file.set_times(std::fs::FileTimes::new().set_created(created))
+                .unwrap();
+        }
+        std::fs::write(&replacement, b"new").unwrap();
+
+        replace_file(&original, &replacement).unwrap();
+
+        assert_eq!(std::fs::read(&original).unwrap(), b"new");
+        assert!(!replacement.exists());
+        let kept = std::fs::metadata(&original).unwrap().created().unwrap();
+        let drift = kept.duration_since(created).unwrap_or_default();
+        assert!(
+            drift < Duration::from_secs(2),
+            "creation time changed by {drift:?}"
+        );
+    }
 
     type M = [[i32; 2]; 2];
 

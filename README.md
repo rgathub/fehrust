@@ -230,7 +230,7 @@ multi-window mode.
 | `-S`, `--sort MODE` | Sort: name, filename, dirname, mtime, size, width, height, pixels, format, none |
 | `-n`, `--reverse` | Reverse sort order |
 | `-z`, `--randomize` | Randomize file list |
-| `--filelist FILE` | Load file paths from a text file |
+| `--filelist FILE` | Load file paths from a text file (one per line; UTF-8 or UTF-16 with a byte-order mark) |
 | `--filelist-save FILE` | Save collected file list to a text file |
 | `--start-at FILE` | Start at a specific file |
 | `--min-dimension WxH` | Only show images at least this large |

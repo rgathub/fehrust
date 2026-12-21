@@ -10,6 +10,19 @@
 
 ### Fixed
 
+- Photos turned a quarter turn by their EXIF orientation (or by rotating) now fit the window instead of overflowing it.
+- `--auto-reload` without `-r` no longer rebuilds the list on every change in the folder: it keeps remote images, the `-z` order, the dimension filters and files removed with `d` out, and reloads the image only if it was removed.
+- With `-z`, images that arrive later (remote URLs, rescans) are shuffled in ahead of the current image instead of reshuffling the whole list, so Next/Prev no longer repeats or skips images.
+- Quitting no longer waits up to two minutes for a stalled download, and finished worker threads are no longer kept for the whole session.
+- `--filelist` reads UTF-16 files (Windows PowerShell 5's `>`) and files with a byte-order mark, keeps names that start or end with spaces, and reports a list it cannot read instead of "No image files found".
+- `--filelist-save` writes to a temporary file and renames it, so a failed save keeps the old list; names that are not valid Unicode are skipped with a warning instead of written wrongly.
+- Delete and move failures are shown on screen. Deleting a file whose path is too long for the Recycle Bin explains why instead of a bare error code.
+- Moving to the folder the image is already in is recognised however the folder is spelled (relative path, other letter case).
+- Rotate-and-save through a symlink rewrites the linked file and keeps the link; the file's creation time and permissions are kept.
+- A video URL with a `#fragment` (such as `clip.mp4#t=5`) is played as a video, not sent to the image decoder.
+- A video whose name is not valid Unicode is opened through its short name when the volume has one.
+- The mouse wheel no longer reloads (and resets the view of) a one-file list or moves the selection during a `-r` scan; menu zoom keeps to the same limits as the keys.
+- An image that decodes but cannot be converted for display now shows an error instead of a blank window.
 - The installer no longer turns the user `Path` into a plain string when it adds or removes its folder, which stopped entries such as `%USERPROFILE%\.cargo\bin` from expanding.
 - With `-r --auto-reload`, a change in the watched folder no longer leaves the list pointing at a different file than the one shown, so delete and move act on the image on screen.
 - In thumbnail mode, the context menu no longer deletes, moves or edits the hidden current image instead of the selected tile; only Fullscreen and Quit are available there.

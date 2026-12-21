@@ -553,3 +553,109 @@ fn retain_existing_reports_a_removed_current_file() {
     assert!(!list.retain_existing());
     assert_eq!(list.current().unwrap().name, "a.jpg");
 }
+
+#[test]
+fn insert_shuffled_keeps_existing_order_and_current_file() {
+    let mut list = FileList::empty();
+    for name in ["a.jpg", "b.jpg", "c.jpg", "d.jpg"] {
+        list.append(FehFile::new(std::path::PathBuf::from(name)));
+    }
+    list.set_current(1); // b.jpg
+    for _ in 0..20 {
+        let mut copy = FileList::empty();
+        for file in list.files() {
+            copy.append(file.clone());
+        }
+        copy.set_current(1);
+        copy.insert_shuffled(vec![
+            FehFile::new(std::path::PathBuf::from("x.jpg")),
+            FehFile::new(std::path::PathBuf::from("y.jpg")),
+        ]);
+        let order: Vec<String> = copy.files().iter().map(|f| f.name.clone()).collect();
+        assert_eq!(copy.current().unwrap().name, "b.jpg");
+        // Old files keep their relative order.
+        let old: Vec<&str> = order
+            .iter()
+            .map(String::as_str)
+            .filter(|n| !n.starts_with(['x', 'y']))
+            .collect();
+        assert_eq!(old, ["a.jpg", "b.jpg", "c.jpg", "d.jpg"]);
+        // New files land after the current one, so Next reaches them.
+        let current = order.iter().position(|n| n == "b.jpg").unwrap();
+        for new in ["x.jpg", "y.jpg"] {
+            assert!(order.iter().position(|n| n == new).unwrap() > current);
+        }
+    }
+}
+
+#[test]
+fn insert_shuffled_into_an_empty_list() {
+    let mut list = FileList::empty();
+    list.insert_shuffled(vec![FehFile::new(std::path::PathBuf::from("x.jpg"))]);
+    assert_eq!(list.len(), 1);
+    assert_eq!(list.current().unwrap().name, "x.jpg");
+}
+
+fn list_fixture() -> (tempfile::TempDir, std::path::PathBuf, std::path::PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let plain = dir.path().join("a.jpg");
+    let spaced = dir.path().join(" b.jpg");
+    std::fs::write(&plain, b"x").unwrap();
+    std::fs::write(&spaced, b"x").unwrap();
+    (dir, plain, spaced)
+}
+
+fn listed(list: &FileList) -> Vec<std::path::PathBuf> {
+    list.files().iter().map(|f| f.path.clone()).collect()
+}
+
+#[test]
+fn read_filelist_accepts_utf8_bom_and_keeps_leading_spaces() {
+    let (dir, plain, spaced) = list_fixture();
+    let list_path = dir.path().join("list.txt");
+    let text = format!(
+        "\u{feff}{}\r\n{}\r\n\r\n",
+        plain.display(),
+        spaced.display()
+    );
+    std::fs::write(&list_path, text).unwrap();
+    let list = FileList::read_filelist(&list_path).unwrap();
+    assert_eq!(listed(&list), [plain, spaced]);
+}
+
+#[test]
+fn read_filelist_accepts_utf16_from_powershell() {
+    let (dir, plain, spaced) = list_fixture();
+    let list_path = dir.path().join("list.txt");
+    let text = format!("{}\r\n{}\r\n", plain.display(), spaced.display());
+    let mut bytes = vec![0xFF, 0xFE];
+    for unit in text.encode_utf16() {
+        bytes.extend_from_slice(&unit.to_le_bytes());
+    }
+    std::fs::write(&list_path, bytes).unwrap();
+    let list = FileList::read_filelist(&list_path).unwrap();
+    assert_eq!(listed(&list), [plain, spaced]);
+}
+
+#[test]
+fn read_filelist_reports_a_missing_or_binary_file() {
+    let dir = tempfile::tempdir().unwrap();
+    assert!(FileList::read_filelist(&dir.path().join("missing.txt")).is_err());
+    let binary = dir.path().join("binary.txt");
+    std::fs::write(&binary, [0xC3, 0x28, 0xA0]).unwrap();
+    assert!(FileList::read_filelist(&binary).is_err());
+}
+
+#[test]
+fn save_filelist_round_trips_and_leaves_no_temp_file() {
+    let (dir, plain, spaced) = list_fixture();
+    let mut list = FileList::empty();
+    list.append(FehFile::new(plain.clone()));
+    list.append(FehFile::new(spaced.clone()));
+    let list_path = dir.path().join("saved.txt");
+    std::fs::write(&list_path, "old contents").unwrap();
+    list.save_filelist(&list_path).unwrap();
+    assert!(!dir.path().join("saved.txt.tmp").exists());
+    let reread = FileList::read_filelist(&list_path).unwrap();
+    assert_eq!(listed(&reread), [plain, spaced]);
+}

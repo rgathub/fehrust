@@ -160,6 +160,9 @@ pub struct AppState {
     pub(crate) watcher: Option<crate::filewatcher::WatcherHandle>,
     pub(crate) background_cancel: Arc<AtomicBool>,
     pub(crate) worker_handles: Vec<thread::JoinHandle<()>>,
+    /// Files taken out of the list with `d`: a reload or rescan must not
+    /// bring them back.
+    pub(crate) removed_from_list: std::collections::HashSet<PathBuf>,
     window_width: u32,
     window_height: u32,
     /// Shown in the filename bar in place of the image (load errors, video messages).
@@ -204,7 +207,12 @@ impl AppState {
             .any(|path| crate::filelist::is_remote_url(path));
         let file_list_started = std::time::Instant::now();
         let mut filelist = if let Some(ref fl_path) = options.filelist {
-            FileList::from_filelist(Path::new(fl_path))
+            FileList::read_filelist(Path::new(fl_path)).map_err(|error| {
+                windows::core::Error::new(
+                    E_FAIL,
+                    format!("Cannot read file list {fl_path}: {error}"),
+                )
+            })?
         } else if has_remote_urls || options.recursive {
             FileList::collect_local(&options.files, false)
         } else {
@@ -305,6 +313,7 @@ impl AppState {
             watcher: None,
             background_cancel,
             worker_handles: Vec::new(),
+            removed_from_list: std::collections::HashSet::new(),
             window_width: DEFAULT_WIDTH,
             window_height: DEFAULT_HEIGHT,
             status_message: None,
@@ -514,6 +523,7 @@ pub fn run_multiwindow(options: Options) -> windows::core::Result<()> {
             watcher: None,
             background_cancel,
             worker_handles: Vec::new(),
+            removed_from_list: std::collections::HashSet::new(),
             window_width: init_w,
             window_height: init_h,
             status_message: None,
