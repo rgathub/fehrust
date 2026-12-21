@@ -430,24 +430,28 @@ fehrust is licensed under the [MIT License](LICENSE). See
 
 Releases are Windows x86_64 GitHub Releases created by `.github/workflows/release.yml`.
 
-1. Choose the next semantic version, such as `1.0.1`.
-2. Update the `version` field in `Cargo.toml`.
-3. Run `cargo check` so `Cargo.lock` records the new package version.
-4. Run the formatting, lint, build, and test commands from [Development and Testing](#development-and-testing).
-5. Commit and push the version change to `main`:
+1. Make sure `third_party/libmpv.lock` points at a built libmpv. To produce one, run the manually triggered `libmpv` workflow, then copy the `tag`, `url`, `sha256`, `licenses_url`, `licenses_sha256`, `source_url` and `source_sha256` from its run summary into the lock file. The release workflow fails while any of these is still `PENDING…`.
+2. Choose the next semantic version, such as `1.0.2`.
+3. On a new branch from an up-to-date `main`, update the `version` field in `Cargo.toml`, then run `cargo check` so `Cargo.lock` records the new version.
+4. In `CHANGELOG.md`, add a `## [1.0.2] - YYYY-MM-DD` heading below `## [Unreleased]`, so the unreleased entries move under the new version.
+5. Run the formatting, lint, build, and test commands from [Development and Testing](#development-and-testing).
+6. Commit, push the branch, and open a pull request. `main` is protected, so the change goes in through a pull request once the required CI checks pass:
 
    ```powershell
-   git add Cargo.toml Cargo.lock
-   git commit -m "Release v1.0.1"
-   git push origin main
+   git switch -c release-1.0.2
+   git add Cargo.toml Cargo.lock CHANGELOG.md
+   git commit -m "Release v1.0.2"
+   git push -u origin release-1.0.2
+   gh pr create --base main --title "Release v1.0.2"
    ```
 
-6. Make sure `third_party/libmpv.lock` points at a built libmpv. To produce one, run the manually triggered `libmpv` workflow, then copy the `tag`, `url`, `sha256`, `licenses_url`, `licenses_sha256`, `source_url` and `source_sha256` from its run summary into the lock file. The release workflow fails while any of these is still `PENDING…`.
-7. Create and push an annotated `v*` tag:
+7. After the pull request is merged, tag the merge commit on `main` with an annotated `v*` tag and push the tag:
 
    ```powershell
-   git tag -a v1.0.1 -m "Release v1.0.1"
-   git push origin v1.0.1
+   git switch main
+   git pull --ff-only
+   git tag -a v1.0.2 -m "Release v1.0.2"
+   git push origin v1.0.2
    ```
 
 Pushing the tag starts the Windows release workflow. It builds and tests the project, downloads the libmpv DLL pinned in `third_party/libmpv.lock` (verifying its SHA-256 and running the video tests against it), packages `fehrust.exe`, `libmpv-2.dll`, `README.md`, `CHANGELOG.md`, `THIRD_PARTY_NOTICES.md`, and `LICENSE` into a versioned Windows ZIP, creates and validates the Inno Setup installer, and publishes both artifacts in a GitHub Release with generated release notes.
