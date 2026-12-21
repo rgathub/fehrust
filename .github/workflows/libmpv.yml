@@ -146,6 +146,8 @@ jobs:
   publish:
     name: Publish libmpv prerelease
     needs: build
+    # Without this, the toolchain job skipped for x86_64 would skip this one too.
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
