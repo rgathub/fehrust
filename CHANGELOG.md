@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Security
+
+- Releases now include signed build provenance for the ZIP and the installer. The README shows how to check a download with `gh attestation verify`.
+
 ## [1.1.0] - 2026-12-21
 
 ### Added
