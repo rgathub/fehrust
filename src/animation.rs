@@ -68,8 +68,10 @@ impl Compositor {
 
         self.for_each_row(frame, |canvas_row, frame_row| {
             for (dst, src) in canvas_row
-                .chunks_exact_mut(BYTES_PER_PIXEL)
-                .zip(frame_row.chunks_exact(BYTES_PER_PIXEL))
+                .as_chunks_mut::<BYTES_PER_PIXEL>()
+                .0
+                .iter_mut()
+                .zip(frame_row.as_chunks::<BYTES_PER_PIXEL>().0)
             {
                 // GIF pixels are either opaque or fully transparent.
                 if src[3] != 0 {
