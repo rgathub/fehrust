@@ -7,9 +7,13 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
+  # Passed to scripts through the environment, never spliced into them.
+  RELEASE_TAG: ${{ github.ref_name }}
 
+# Building and testing run with a read-only token. Only the publish job, which
+# runs none of the project's code or dependencies, can write the release.
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -18,9 +22,33 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Check the tag matches Cargo.toml
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          if ($env:RELEASE_TAG -notmatch '^v\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') {
+            throw "Tag '$env:RELEASE_TAG' is not of the form vMAJOR.MINOR.PATCH."
+          }
+          $manifest = Get-Content Cargo.toml -Raw
+          if ($manifest -notmatch '(?ms)^\[package\].*?^version\s*=\s*"([^"]+)"') {
+            throw "No package version found in Cargo.toml."
+          }
+          $version = $Matches[1]
+          if ("v$version" -ne $env:RELEASE_TAG) {
+            throw "Tag $env:RELEASE_TAG does not match Cargo.toml version $version."
+          }
+          if ((Get-Content CHANGELOG.md -Raw) -notmatch "(?m)^## \[$([regex]::Escape($version))\]") {
+            throw "CHANGELOG.md has no '## [$version]' section."
+          }
+
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: stable
+          components: clippy
+
+      - uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112 # v2.91.5
+        with:
+          tool: cargo-audit
 
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -30,11 +58,36 @@ jobs:
             target
           key: ${{ runner.os }}-cargo-release-${{ hashFiles('**/Cargo.lock') }}
 
+      - name: Clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Audit dependencies
+        run: cargo audit
+
       - name: Build release binary
-        run: cargo build --release
+        run: cargo build --locked --release
+
+      - name: Smoke-test the release binary
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $exe = "target/release/fehrust.exe"
+          $reported = (& $exe --version).Trim()
+          if ($reported -ne "fehrust $($env:RELEASE_TAG.TrimStart('v'))") {
+            throw "--version printed '$reported', expected the tag's version."
+          }
+          $listed = & $exe --list tests/fixtures/test_1x1.png tests/fixtures/orientation_6.jpg
+          if ($LASTEXITCODE -ne 0) { throw "--list exited with $LASTEXITCODE." }
+          if (-not ($listed -match "test_1x1\.png\s+1x1\s") -or -not ($listed -match "orientation_6\.jpg\s+32x16\s")) {
+            throw "--list did not decode the fixtures: $listed"
+          }
+          $loadable = @(& $exe --loadable tests/fixtures/test_1x1.png tests/fixtures/readme.txt)
+          if ($loadable.Count -ne 1 -or $loadable[0] -notmatch "test_1x1\.png$") {
+            throw "--loadable gave '$loadable', expected only the PNG."
+          }
 
       - name: Run tests
-        run: cargo test
+        run: cargo test --locked
 
       - name: Download and verify libmpv
         shell: pwsh
@@ -55,7 +108,7 @@ jobs:
       - name: Package release
         shell: pwsh
         run: |
-          $version = "${{ github.ref_name }}"
+          $version = $env:RELEASE_TAG
           $dir = "fehrust-${version}-windows-x86_64"
           New-Item -ItemType Directory -Path $dir
           Copy-Item target/release/fehrust.exe $dir/
@@ -114,6 +167,11 @@ jobs:
             -Wait -PassThru -NoNewWindow
           if ($help.ExitCode -ne 0) {
             throw "Installed executable --help exited with code $($help.ExitCode)."
+          }
+          # The installed copy must decode images, not only start.
+          $listed = & $exe --list (Resolve-Path tests/fixtures/test_1x1.png).Path
+          if ($LASTEXITCODE -ne 0 -or -not ($listed -match "\s1x1\s")) {
+            throw "Installed executable could not decode a PNG: $listed"
           }
 
           $openCommand = (Get-ItemProperty `
@@ -181,10 +239,30 @@ jobs:
             }
           }
 
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-files
+          path: |
+            fehrust-*.zip
+            installer/fehrust-*-setup.exe
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish Release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+
       - name: Publish release archive and setup installer
         uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
         with:
           generate_release_notes: true
           files: |
             fehrust-*.zip
-            installer\fehrust-*-setup.exe
+            installer/fehrust-*-setup.exe

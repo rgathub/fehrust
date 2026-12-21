@@ -5,11 +5,13 @@
 ### Security
 
 - CI and release workflows: every third-party action is pinned to a full commit SHA, Inno Setup is pinned to 6.7.1, and the CI workflow runs with a read-only token.
+- Release and libmpv workflows: building and testing run with a read-only token; publishing moved to a separate job that runs none of the project's code. The release tag reaches scripts through an environment variable.
 - `--info`: a file name can no longer run commands or expand `%VAR%` in `cmd`; `%f`, `%n`, `%F` and `%N` are always passed as one quoted argument.
 - Custom actions: a file name with spaces can no longer add arguments to the action program; the command is split into arguments before `%f`/`%n` are filled in.
 
 ### Fixed
 
+- The release workflow refuses a tag that does not match the `Cargo.toml` version or has no changelog section, runs clippy and `cargo audit`, and checks that the built and the installed program decode images, not only that `--help` runs.
 - Photos turned a quarter turn by their EXIF orientation (or by rotating) now fit the window instead of overflowing it.
 - `--auto-reload` without `-r` no longer rebuilds the list on every change in the folder: it keeps remote images, the `-z` order, the dimension filters and files removed with `d` out, and reloads the image only if it was removed.
 - With `-z`, images that arrive later (remote URLs, rescans) are shuffled in ahead of the current image instead of reshuffling the whole list, so Next/Prev no longer repeats or skips images.
