@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-21
+
+### Added
+
+- `ARCHITECTURE.md` describes how fehrust is put together.
+
 ### Security
 
 - CI and release workflows: every third-party action is pinned to a full commit SHA, Inno Setup is pinned to 6.7.1, and the CI workflow runs with a read-only token.
@@ -15,7 +21,7 @@
 - Deleting from a mapped network drive written in its long-path form (`\\?\Z:\...`) is now recognised as a network delete.
 - The README now says plainly that the installer always adds fehrust to the Open With menu for images and videos.
 - Photos turned a quarter turn by their EXIF orientation (or by rotating) now fit the window instead of overflowing it.
-- `--auto-reload` without `-r` no longer rebuilds the list on every change in the folder: it keeps remote images, the `-z` order, the dimension filters and files removed with `d` out, and reloads the image only if it was removed.
+- `--auto-reload` without `-r` no longer rebuilds the list on every change in the folder: it keeps remote images, the `-z` order, the dimension filters and files removed with the Delete key out, and reloads the image only if it was removed.
 - With `-z`, images that arrive later (remote URLs, rescans) are shuffled in ahead of the current image instead of reshuffling the whole list, so Next/Prev no longer repeats or skips images.
 - Quitting no longer waits up to two minutes for a stalled download, and finished worker threads are no longer kept for the whole session.
 - `--filelist` reads UTF-16 files (Windows PowerShell 5's `>`) and files with a byte-order mark, keeps names that start or end with spaces, and reports a list it cannot read instead of "No image files found".
