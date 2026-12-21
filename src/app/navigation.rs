@@ -14,9 +14,12 @@ impl AppState {
             && self.window_width > 0
             && self.window_height > 0
         {
+            // A quarter turn shows the image with width and height swapped.
+            let (width, height) =
+                transforms::rotated_size(img.width as f64, img.height as f64, self.rotation);
             self.zoom = transforms::fit_zoom(
-                img.width as f64,
-                img.height as f64,
+                width,
+                height,
                 self.window_width as f64,
                 self.window_height as f64,
             );

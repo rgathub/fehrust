@@ -71,6 +71,69 @@ fn is_listable_file(path: &Path) -> bool {
     is_image_file(path) || is_video_file(path)
 }
 
+/// Small non-cryptographic xorshift generator for shuffling.
+struct Shuffler(u64);
+
+impl Shuffler {
+    fn new() -> Self {
+        use std::collections::hash_map::DefaultHasher;
+        use std::hash::{Hash, Hasher};
+        let mut h = DefaultHasher::new();
+        std::time::SystemTime::now().hash(&mut h);
+        std::process::id().hash(&mut h);
+        Self(h.finish() | 1)
+    }
+
+    /// A number in `0..n` (`n` > 0).
+    fn below(&mut self, n: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 as usize) % n
+    }
+}
+
+/// Decodes list-file bytes: UTF-8 (a leading BOM is dropped) or UTF-16 LE/BE
+/// with a BOM.
+fn decode_list_text(bytes: &[u8]) -> Option<String> {
+    let utf16 = |be: bool| {
+        let units: Vec<u16> = bytes[2..]
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&pair| {
+                if be {
+                    u16::from_be_bytes(pair)
+                } else {
+                    u16::from_le_bytes(pair)
+                }
+            })
+            .collect();
+        String::from_utf16(&units).ok()
+    };
+    match bytes {
+        [0xFF, 0xFE, ..] => utf16(false),
+        [0xFE, 0xFF, ..] => utf16(true),
+        [0xEF, 0xBB, 0xBF, rest @ ..] => String::from_utf8(rest.to_vec()).ok(),
+        _ => String::from_utf8(bytes.to_vec()).ok(),
+    }
+}
+
+/// The file a list line names: the line as written when that file exists
+/// (names may start or end with spaces), otherwise the line trimmed.
+fn list_entry_path(line: &str) -> Option<PathBuf> {
+    let line = line.trim_end_matches('\r');
+    if line.trim().is_empty() {
+        return None;
+    }
+    let exact = PathBuf::from(line);
+    if exact.is_file() {
+        return Some(exact);
+    }
+    let trimmed = PathBuf::from(line.trim());
+    trimmed.is_file().then_some(trimmed)
+}
+
 impl FileList {
     pub fn empty() -> Self {
         Self {
@@ -267,25 +330,28 @@ impl FileList {
     }
 
     pub fn randomize(&mut self) {
-        use std::collections::hash_map::DefaultHasher;
-        use std::hash::{Hash, Hasher};
-        use std::time::SystemTime;
-
-        let mut seed = {
-            let mut h = DefaultHasher::new();
-            SystemTime::now().hash(&mut h);
-            std::process::id().hash(&mut h);
-            h.finish()
-        };
-
-        // Fisher-Yates shuffle with simple xorshift
+        let mut rng = Shuffler::new();
+        // Fisher-Yates shuffle
         let n = self.files.len();
         for i in (1..n).rev() {
-            seed ^= seed << 13;
-            seed ^= seed >> 7;
-            seed ^= seed << 17;
-            let j = (seed as usize) % (i + 1);
+            let j = rng.below(i + 1);
             self.files.swap(i, j);
+        }
+    }
+
+    /// Inserts `new_files` at random places after the current file, so
+    /// files already in the list keep their order and the current file stays
+    /// selected; every new file is still ahead of the viewer.
+    pub fn insert_shuffled(&mut self, new_files: Vec<FehFile>) {
+        let mut rng = Shuffler::new();
+        let first_slot = if self.files.is_empty() {
+            0
+        } else {
+            self.current + 1
+        };
+        for file in new_files {
+            let index = first_slot + rng.below(self.files.len() - first_slot + 1);
+            self.files.insert(index, file);
         }
     }
 
@@ -442,26 +508,65 @@ impl FileList {
     }
 
     /// Load file paths from a text file (one per line), keeping only image files
-    pub fn from_filelist(path: &Path) -> Self {
-        let content = std::fs::read_to_string(path).unwrap_or_default();
+    /// Reads a list file (one path per line). Accepts UTF-8, with or
+    /// without a byte-order mark, and UTF-16 with a byte-order mark (what
+    /// Windows PowerShell 5 writes with `>`).
+    pub fn read_filelist(path: &Path) -> std::io::Result<Self> {
+        let bytes = std::fs::read(path)?;
+        let content = decode_list_text(&bytes).ok_or_else(|| {
+            std::io::Error::new(std::io::ErrorKind::InvalidData, "not UTF-8 or UTF-16 text")
+        })?;
         let files: Vec<FehFile> = content
             .lines()
-            .filter(|l| !l.trim().is_empty())
-            .map(|l| PathBuf::from(l.trim()))
-            .filter(|p| p.is_file() && is_listable_file(p))
+            .filter_map(list_entry_path)
+            .filter(|p| is_listable_file(p))
             .map(FehFile::new)
             .collect();
-        Self { files, current: 0 }
+        Ok(Self { files, current: 0 })
     }
 
-    /// Save file paths to a text file (one per line)
+    /// Like [`Self::read_filelist`], but reports a read error on stderr and
+    /// gives an empty list.
+    pub fn from_filelist(path: &Path) -> Self {
+        Self::read_filelist(path).unwrap_or_else(|error| {
+            eprintln!("Cannot read file list {}: {error}", path.display());
+            Self::empty()
+        })
+    }
+
+    /// Save file paths to a text file (one per line). Writes a temporary
+    /// file and renames it over `path`, so a failed save leaves the old
+    /// list intact. Paths that are not valid Unicode cannot be written as
+    /// text and are skipped with a warning.
     pub fn save_filelist(&self, path: &Path) -> std::io::Result<()> {
         use std::io::Write;
-        let mut f = std::fs::File::create(path)?;
+        let mut text = String::new();
         for file in &self.files {
-            writeln!(f, "{}", file.path.display())?;
+            match file.path.to_str() {
+                Some(line) => {
+                    text.push_str(line);
+                    text.push('\n');
+                }
+                None => eprintln!(
+                    "Not saved to the file list (name is not valid Unicode): {}",
+                    file.path.display()
+                ),
+            }
         }
-        Ok(())
+        let mut tmp_name = path.file_name().unwrap_or_default().to_os_string();
+        tmp_name.push(".tmp");
+        let tmp_path = path.with_file_name(tmp_name);
+        let result = (|| {
+            let mut f = std::fs::File::create(&tmp_path)?;
+            f.write_all(text.as_bytes())?;
+            f.sync_all()?;
+            drop(f);
+            std::fs::rename(&tmp_path, path)
+        })();
+        if result.is_err() {
+            let _ = std::fs::remove_file(&tmp_path);
+        }
+        result
     }
 
     /// Filter files by image dimensions

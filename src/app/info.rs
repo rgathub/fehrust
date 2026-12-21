@@ -104,7 +104,7 @@ impl AppState {
                 }
             }
         });
-        self.worker_handles.push(handle);
+        self.track_worker(handle);
     }
 
     /// Shows finished video `--info` output, dropping results for files the

@@ -144,12 +144,13 @@ fn url_to_filename(url: &str) -> String {
         (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
     });
 
-    // Try to extract file extension from the URL
-    let ext = url
+    // Try to extract file extension from the URL's path: drop the query
+    // and the #fragment first (videos are told apart by their extension).
+    let path_part = url.split(['?', '#']).next().unwrap_or(url);
+    let ext = path_part
         .rsplit('/')
         .next()
         .and_then(|segment| {
-            let segment = segment.split('?').next().unwrap_or(segment);
             let dot_pos = segment.rfind('.')?;
             let ext = &segment[dot_pos + 1..];
             if ext.len() <= 5 && ext.chars().all(|c| c.is_ascii_alphanumeric()) {
@@ -210,6 +211,13 @@ mod tests {
     #[test]
     fn url_to_filename_ignores_query_string() {
         assert!(url_to_filename("https://example.com/photo.JPEG?size=large").ends_with(".jpeg"));
+    }
+
+    #[test]
+    fn url_to_filename_ignores_fragment() {
+        assert!(url_to_filename("https://example.com/clip.mp4#t=5").ends_with(".mp4"));
+        assert!(url_to_filename("https://example.com/a.png?x=1#v2").ends_with(".png"));
+        assert!(url_to_filename("https://example.com/data#frag.png").ends_with(".jpg"));
     }
 
     #[test]

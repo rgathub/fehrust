@@ -92,6 +92,27 @@ fn register_child_class() {
     });
 }
 
+/// The path as text for mpv. A name that is not valid Unicode (possible on
+/// NTFS) cannot be sent as UTF-8, so its short 8.3 name is used instead
+/// when the volume has one; otherwise mpv gets the lossy text and reports
+/// that the file cannot be opened.
+fn mpv_path(path: &Path) -> String {
+    if let Some(text) = path.to_str() {
+        return text.to_owned();
+    }
+    let long = crate::paths::wide(path);
+    let short = unsafe {
+        use windows::Win32::Storage::FileSystem::GetShortPathNameW;
+        let needed = GetShortPathNameW(PCWSTR(long.as_ptr()), None);
+        let mut buffer = vec![0u16; needed as usize];
+        let written = GetShortPathNameW(PCWSTR(long.as_ptr()), Some(&mut buffer));
+        (written > 0 && (written as usize) < buffer.len())
+            .then(|| String::from_utf16(&buffer[..written as usize]).ok())
+            .flatten()
+    };
+    short.unwrap_or_else(|| path.to_string_lossy().into_owned())
+}
+
 fn cstr(s: &str) -> CString {
     CString::new(s.replace('\0', "")).unwrap_or_default()
 }
@@ -342,7 +363,7 @@ impl VideoPlayer {
         for (name, value) in PLAY_RESETS {
             self.set_property(name, value);
         }
-        self.command(&["loadfile", &path.to_string_lossy()]);
+        self.command(&["loadfile", &mpv_path(path)]);
         // loadfile replaces the playlist synchronously, so entry 0 is the new
         // file; its id tags which later events belong to it.
         let expected = self.get_int64("playlist/0/id");

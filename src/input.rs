@@ -319,12 +319,15 @@ pub fn handle_mouse_wheel(state: &mut AppState, hwnd: HWND, delta: i16, ctrl: bo
         } else {
             state.zoom = (state.zoom / ZOOM_STEP).max(ZOOM_MIN);
         }
-    } else {
-        if delta > 0 {
-            state.navigate_prev();
+    } else if !state.scanning {
+        // Same rules as the keys: nothing to move to in a one-file list, and
+        // no file is shown while the -r scan runs.
+        let action = if delta > 0 {
+            Action::Prev
         } else {
-            state.navigate_next();
-        }
+            Action::Next
+        };
+        dispatch_action(action, state, hwnd);
     }
     window::invalidate(hwnd);
 }

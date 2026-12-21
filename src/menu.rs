@@ -104,11 +104,11 @@ pub fn handle_menu_command(state: &mut AppState, hwnd: HWND, cmd: u16) {
             window::invalidate(hwnd);
         }
         IDM_ZOOM_IN => {
-            state.zoom *= 1.15;
+            state.zoom = (state.zoom * 1.15).min(crate::transforms::ZOOM_MAX);
             window::invalidate(hwnd);
         }
         IDM_ZOOM_OUT => {
-            state.zoom /= 1.15;
+            state.zoom = (state.zoom / 1.15).max(crate::transforms::ZOOM_MIN);
             window::invalidate(hwnd);
         }
         IDM_FIT_WINDOW => {
