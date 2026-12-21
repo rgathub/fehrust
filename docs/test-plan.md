@@ -32,8 +32,8 @@ The current suite contains 147 unit tests and 8 integration tests:
 | `tests/image_loader_test.rs` | Windows fixture discovery, fixture metadata, and the CLI `--loadable` path |
 | `tests/ui_smoke_test.rs` | Native window creation, visibility, resize handling, and clean shutdown |
 
-The measured baseline on Windows is currently 33.24% line coverage
-(1,231 of 3,703 executable lines). CI enforces a minimum of 30% total line
+The measured baseline on Windows is currently 62.26% line coverage
+(4,568 of 7,337 executable lines). CI enforces a minimum of 55% total line
 coverage. The extracted sibling test modules are not included in the
 production coverage denominator. The uncovered portion is dominated by
 Win32/Direct2D windowing, rendering, menus, wallpaper integration, and
