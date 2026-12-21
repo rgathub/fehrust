@@ -199,12 +199,19 @@ mod tests {
         assert_eq!(run("nosuchcommand_fehrust_xyz"), None);
     }
 
+    /// Runs for about a minute unless something stops it.
+    const SLOW: &str = "ping -n 60 127.0.0.1 >nul";
+    /// The bound the timing tests check against. Far above what a correct
+    /// run takes on a busy CI machine, and far below a run nothing stopped,
+    /// so load can neither fail nor fake a pass.
+    const STOPPED_EARLY: Duration = Duration::from_secs(20);
+
     #[test]
     fn slow_command_is_stopped_at_timeout() {
         let started = Instant::now();
-        let output = run_info_command("ping -n 30 127.0.0.1", Duration::from_secs(1), &|| false);
+        let output = run_info_command(SLOW, Duration::from_secs(1), &|| false);
         assert_eq!(output, None);
-        assert!(started.elapsed() < Duration::from_secs(3));
+        assert!(started.elapsed() < STOPPED_EARLY);
     }
 
     #[test]
@@ -228,17 +235,22 @@ mod tests {
     fn background_process_holding_output_does_not_block() {
         let started = Instant::now();
         // The silent ping still inherits the output pipe and keeps it open.
-        let output = run("start /b ping -n 30 127.0.0.1 >nul & echo done");
+        let output = run_info_command(
+            &format!("start /b {SLOW} & echo done"),
+            Duration::from_secs(60),
+            &|| false,
+        );
         assert_eq!(output.as_deref(), Some("done"));
-        assert!(started.elapsed() < Duration::from_secs(3));
+        assert!(started.elapsed() < STOPPED_EARLY);
     }
 
     #[test]
     fn cancelled_command_stops_early() {
         let started = Instant::now();
-        let output = run_info_command("ping -n 30 127.0.0.1", INFO_TIMEOUT, &|| true);
+        // The timeout is far away, so only the cancel check can end it early.
+        let output = run_info_command(SLOW, Duration::from_secs(60), &|| true);
         assert_eq!(output, None);
-        assert!(started.elapsed() < Duration::from_secs(2));
+        assert!(started.elapsed() < STOPPED_EARLY);
     }
 
     #[test]
@@ -257,9 +269,14 @@ mod tests {
         // Prints far more than the cap; only the first lines are kept, and
         // the command is stopped once the reader stops.
         let started = Instant::now();
-        let output = run("for /l %i in (1,1,100000) do @echo line %i").unwrap();
+        let output = run_info_command(
+            "for /l %i in (1,1,10000000) do @echo line %i",
+            Duration::from_secs(60),
+            &|| false,
+        )
+        .unwrap();
         assert_eq!(output.lines().count(), 10);
-        assert!(started.elapsed() < INFO_TIMEOUT + Duration::from_secs(1));
+        assert!(started.elapsed() < STOPPED_EARLY);
     }
 
     #[test]

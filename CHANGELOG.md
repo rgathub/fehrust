@@ -12,6 +12,8 @@
 ### Fixed
 
 - The release workflow refuses a tag that does not match the `Cargo.toml` version or has no changelog section, runs clippy and `cargo audit`, and checks that the built and the installed program decode images, not only that `--help` runs.
+- Deleting from a mapped network drive written in its long-path form (`\\?\Z:\...`) is now recognised as a network delete.
+- The README now says plainly that the installer always adds fehrust to the Open With menu for images and videos.
 - Photos turned a quarter turn by their EXIF orientation (or by rotating) now fit the window instead of overflowing it.
 - `--auto-reload` without `-r` no longer rebuilds the list on every change in the folder: it keeps remote images, the `-z` order, the dimension filters and files removed with `d` out, and reloads the image only if it was removed.
 - With `-z`, images that arrive later (remote URLs, rescans) are shuffled in ahead of the current image instead of reshuffling the whole list, so Next/Prev no longer repeats or skips images.

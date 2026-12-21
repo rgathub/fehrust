@@ -192,29 +192,42 @@ fn delete_flags(network: bool) -> u16 {
 /// as `\\?\Volume{...}` or `\\.\C:`, count as local, so Windows still asks
 /// before a permanent delete there.
 fn is_network_path(path: &Path) -> bool {
-    use std::os::windows::ffi::OsStrExt;
-    use windows::Win32::Storage::FileSystem::GetDriveTypeW;
+    path_is_network(path, drive_is_remote)
+}
+
+/// [`is_network_path`] with the drive-type lookup passed in, so that mapped
+/// drives can be tested without mapping one.
+fn path_is_network(path: &Path, drive_is_remote: impl Fn(char) -> bool) -> bool {
     let text = path.to_string_lossy();
-    if text.starts_with("\\\\?\\UNC\\") {
+    let has_prefix = |prefix: &str| {
+        text.get(..prefix.len())
+            .is_some_and(|start| start.eq_ignore_ascii_case(prefix))
+    };
+    if has_prefix("\\\\?\\UNC\\") {
         return true;
     }
-    if let Some(rest) = text.strip_prefix("\\\\") {
+    // `\\?\Z:\...` is the long-path form of a drive path.
+    let drive_path = if has_prefix("\\\\?\\") {
+        &text[4..]
+    } else if let Some(rest) = text.strip_prefix("\\\\") {
         return !rest.starts_with(['?', '.']);
-    }
-    let mut chars = text.chars();
-    let (Some(drive), Some(':')) = (chars.next(), chars.next()) else {
-        return false;
+    } else {
+        &text[..]
     };
-    let root: Vec<u16> = std::ffi::OsStr::new(&format!("{drive}:\\"))
-        .encode_wide()
-        .chain([0])
-        .collect();
+    let mut chars = drive_path.chars();
+    match (chars.next(), chars.next()) {
+        (Some(drive), Some(':')) if drive.is_ascii_alphabetic() => drive_is_remote(drive),
+        _ => false,
+    }
+}
+
+fn drive_is_remote(drive: char) -> bool {
+    use windows::Win32::Storage::FileSystem::GetDriveTypeW;
+    let root: Vec<u16> = format!("{drive}:\\").encode_utf16().chain([0]).collect();
     // DRIVE_REMOTE
     unsafe { GetDriveTypeW(windows::core::PCWSTR(root.as_ptr())) == 4 }
 }
 
-/// Send a file to the Recycle Bin so a delete can be undone. `owner` is
-/// disabled while Windows shows a prompt.
 /// Whether two paths name the same place, however they are spelled
 /// (relative or absolute, any letter case: Windows folders ignore case).
 fn same_location(a: &Path, b: &Path) -> bool {
@@ -233,6 +246,8 @@ fn same_location(a: &Path, b: &Path) -> bool {
 /// (260 UTF-16 units, the final NUL included).
 const SHELL_MAX_PATH: usize = 259;
 
+/// Send a file to the Recycle Bin so a delete can be undone. `owner` is
+/// disabled while Windows shows a prompt.
 fn recycle_file(path: &Path, owner: HWND) -> std::io::Result<()> {
     use std::os::windows::ffi::OsStrExt;
     use windows::Win32::UI::Shell::{FO_DELETE, SHFILEOPSTRUCTW, SHFileOperationW};
@@ -384,6 +399,45 @@ mod tests {
         assert!(!is_network_path(Path::new(r"\\?\C:\a.jpg")));
         assert!(!is_network_path(Path::new("")));
         assert!(!is_network_path(Path::new(r"\a.jpg")));
+    }
+
+    #[test]
+    fn mapped_network_drives_count_as_network_in_every_spelling() {
+        let z_is_mapped = |drive: char| drive.eq_ignore_ascii_case(&'z');
+        for path in [r"Z:\a.jpg", r"z:\a.jpg", r"\\?\Z:\a.jpg", r"\\?\z:\a.jpg"] {
+            assert!(path_is_network(Path::new(path), z_is_mapped), "{path}");
+        }
+        for path in [
+            r"C:\a.jpg",
+            r"\\?\C:\a.jpg",
+            r"\\.\Z:\a.jpg",
+            r"1:\a.jpg",
+            "Z",
+        ] {
+            assert!(!path_is_network(Path::new(path), z_is_mapped), "{path}");
+        }
+    }
+
+    #[test]
+    fn unc_paths_are_network_without_asking_the_drive_type() {
+        let never = |_: char| panic!("a UNC path has no drive letter");
+        for path in [
+            r"\\server\share\a.jpg",
+            r"\\?\UNC\server\share\a.jpg",
+            r"\\?\unc\server\share\a.jpg",
+        ] {
+            assert!(path_is_network(Path::new(path), never), "{path}");
+        }
+        assert!(!path_is_network(
+            Path::new(r"\\?\Volume{0a1b}\a.jpg"),
+            never
+        ));
+    }
+
+    #[test]
+    fn the_system_drive_is_local() {
+        let system = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
+        assert!(!is_network_path(&Path::new(&system).join("a.jpg")));
     }
 
     #[test]
