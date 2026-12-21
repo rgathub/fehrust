@@ -4,6 +4,13 @@ Thanks for considering a contribution. fehrust is a Windows-only, native Rust
 image viewer, so changes should preserve the Windows user experience and avoid
 adding a cross-platform GUI dependency unless there is a compelling reason.
 
+## Triaging issues
+
+You can help without writing code by triaging issues: reproducing bug reports,
+or asking for missing details such as version numbers or steps to reproduce.
+An easy way to start is to [subscribe to fehrust on CodeTriage](https://codetriage.com/rgathub/fehrust),
+which emails you an open issue now and then.
+
 ## Before you start
 
 - Search existing issues and pull requests before opening a new one.
