@@ -360,6 +360,8 @@ src/
 
 ## Development and Testing
 
+[ARCHITECTURE.md](ARCHITECTURE.md) explains how the code fits together: the UI thread and its workers, the file list, rendering, video and the security-sensitive command paths.
+
 Run these commands from the repository root on Windows:
 
 ```powershell
