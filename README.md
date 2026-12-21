@@ -1,6 +1,7 @@
 # fehrust
 
 [![Open Source Helpers](https://codetriage.com/rgathub/fehrust/badges/users.svg)](https://codetriage.com/rgathub/fehrust)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/rgathub/fehrust/badge)](https://scorecard.dev/viewer/?uri=github.com/rgathub/fehrust)
 
 A fast, keyboard-driven image viewer for **Windows**, inspired by [feh](https://feh.finalrewind.org/). Built in Rust using native Windows APIs (Win32, Direct2D, WIC, DirectWrite) — no cross-platform GUI toolkit, no Electron, no bloat.
 
