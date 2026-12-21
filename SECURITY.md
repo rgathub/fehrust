@@ -8,8 +8,9 @@ branch. Older releases may not receive fixes.
 ## Reporting a vulnerability
 
 Please do not report security vulnerabilities in a public issue. Use GitHub's
-private vulnerability reporting for this repository when available. If it is
-not available, contact the repository owner through GitHub and include:
+private vulnerability reporting instead:
+[report a vulnerability](https://github.com/rgathub/fehrust/security/advisories/new).
+Include:
 
 - The affected version or commit.
 - Reproduction steps or a proof of concept.
