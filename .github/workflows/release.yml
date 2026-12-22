@@ -34,6 +34,8 @@ jobs:
         with:
           toolchain: stable
           components: clippy
+      # Safe here, as nothing this job compiles is published. CI runs Clippy on
+      # x86_64 only, so arm64 finds no cache.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -79,7 +81,6 @@ jobs:
           }
 
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-        id: rust
         with:
           toolchain: stable
 
@@ -89,16 +90,8 @@ jobs:
         with:
           tool: cargo-audit
 
-      # The dependencies compiled by CI on main. Only runs on main can write that
-      # cache. Not saved here: a tag's cache is unreadable to later tags.
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-build-${{ steps.rust.outputs.cachekey }}-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-build-${{ steps.rust.outputs.cachekey }}-
+      # No cache: what is signed and published is compiled here from the sources
+      # Cargo.lock pins, not from anything an earlier run left behind.
 
       - name: Audit dependencies
         if: matrix.arch == 'x86_64'
