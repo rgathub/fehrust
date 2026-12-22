@@ -1,15 +1,15 @@
 # Pinned ARM64 libmpv-2.dll shipped with fehrust's ARM64 releases. Same format as
 # libmpv.lock (x86_64). Fill in from the run summary of the "libmpv" workflow run
-# with arch = arm64; until then the ARM64 installer and release jobs fail.
-tag=PENDING
-url=PENDING
-sha256=PENDING
-licenses_url=PENDING
-licenses_sha256=PENDING
-source_url=PENDING
-source_sha256=PENDING
-mpv_version=PENDING
-ffmpeg_version=PENDING
+# with arch = arm64.
+tag=libmpv-arm64-20261222-3
+url=https://github.com/rgathub/fehrust/releases/download/libmpv-arm64-20261222-3/libmpv-2.dll
+sha256=a3bc9d6e12643acbb43e59edae749f0f743ba42b4946717ace8f3a4d84691424
+licenses_url=https://github.com/rgathub/fehrust/releases/download/libmpv-arm64-20261222-3/libmpv-licenses.zip
+licenses_sha256=651bad3761490a54e64a36e7c198d601b96373d9298cc8348e5f40f718aa8854
+source_url=https://github.com/rgathub/fehrust/releases/download/libmpv-arm64-20261222-3/libmpv-source.tar.xz
+source_sha256=9f1658c3be02de1d1967873f46376f160f3c09e6162a4025ba4aeddba0d017ff
+mpv_version=v0.42.0-303-gaf4a2cd7
+ffmpeg_version=n9.2-dev-2482-g724a7145a
 mpv_source=https://github.com/mpv-player/mpv (exact revision in versions.txt on the release)
 ffmpeg_source=https://github.com/FFmpeg/FFmpeg (exact revision in versions.txt on the release)
 winbuild_cmake_commit=75033c1e5b207aee88d0c44a5839331ba64dfb5d
