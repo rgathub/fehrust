@@ -1,4 +1,4 @@
-# Build environment for an LGPL libmpv-2.dll (x86_64 Windows), cross-compiled
+# Build environment for an LGPL libmpv-2.dll (x86_64 or ARM64 Windows), cross-compiled
 # on Arch Linux with shinchiro/mpv-winbuild-cmake and zhongfly/mpv-winbuild's
 # LGPL patch. See build.sh.
 FROM ghcr.io/archlinux/archlinux:base-devel

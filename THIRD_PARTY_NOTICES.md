@@ -35,6 +35,11 @@ Release packages contain a `licenses/` folder next to `libmpv-2.dll`:
   and published as `libmpv-licenses.zip` on the libmpv release named in
   `third_party/libmpv.lock`.
 
+For ARM64 releases, read `third_party/libmpv-arm64.lock` wherever this file
+names `third_party/libmpv.lock`. The ARM64 DLL is built with Clang, not GCC, so
+it contains LLVM's runtime libraries (compiler-rt, libunwind, libc++; Apache
+License 2.0 with LLVM exceptions) instead of GCC's.
+
 ### Versions
 
 The exact mpv and FFmpeg versions and git revisions in the shipped DLL are

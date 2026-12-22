@@ -33,7 +33,8 @@ cargo build --release
 
 The release binary is `target\release\fehrust.exe`.
 
-For end-user installation, download the `fehrust-*-windows-x86_64-setup.exe` installer from
+For end-user installation, download the `fehrust-*-windows-x86_64-setup.exe` installer, or
+`fehrust-*-windows-arm64-setup.exe` for a Windows on ARM PC, from
 the [GitHub Releases](https://github.com/rgathub/fehrust/releases) page. It installs fehrust
 per-user, adds its install directory to the user `PATH`, and adds fehrust to the Windows
 Open With menu of the image and video formats it supports. It does not make itself the
@@ -49,19 +50,21 @@ $version = "1.2.0"
 gh attestation verify "fehrust-$version-windows-x86_64-setup.exe" --repo rgathub/fehrust --signer-workflow rgathub/fehrust/.github/workflows/release.yml --source-ref "refs/tags/v$version"
 ```
 
-For the ZIP, use `"fehrust-v$version-windows-x86_64.zip"` as the file name.
+For the ZIP, use `"fehrust-v$version-windows-x86_64.zip"` as the file name. For ARM64, replace `x86_64` with `arm64`.
 
 This is not a Windows code signature, so SmartScreen may still warn about the installer.
 
 ## Requirements
 
 - Windows with the Windows Imaging Component (WIC) codecs needed for the image formats you want to open
-- Windows x86_64 for the released binaries
+- Windows x86_64, or Windows 11 on ARM64, for the released binaries
 - Rust stable toolchain 1.88 or newer (edition 2024) for building from source
+- To build for ARM64 (`aarch64-pc-windows-msvc`): the Visual Studio ARM64 C++ tools and
+  "C++ Clang Compiler for Windows" (`clang-cl`), which the TLS library needs
 
-fehrust currently supports Windows only. The release workflow targets
-`windows-latest` and produces x86_64 binaries; other architectures and
-operating systems are not supported.
+fehrust currently supports Windows only. The release workflow produces x86_64
+and ARM64 binaries, each built and tested on its own architecture; other
+architectures and operating systems are not supported.
 
 ## Usage
 
@@ -454,9 +457,9 @@ fehrust is licensed under the [MIT License](LICENSE). See
 
 ## Release Process
 
-Releases are Windows x86_64 GitHub Releases created by `.github/workflows/release.yml`.
+Releases are Windows x86_64 and ARM64 GitHub Releases created by `.github/workflows/release.yml`.
 
-1. Make sure `third_party/libmpv.lock` points at a built libmpv. To produce one, run the manually triggered `libmpv` workflow, then copy the `tag`, `url`, `sha256`, `licenses_url`, `licenses_sha256`, `source_url` and `source_sha256` from its run summary into the lock file. The release workflow fails while any of these is still `PENDING…`.
+1. Make sure `third_party/libmpv.lock` (x86_64) and `third_party/libmpv-arm64.lock` (ARM64) each point at a built libmpv. To produce one, run the manually triggered `libmpv` workflow with that `arch`, then copy the `tag`, `url`, `sha256`, `licenses_url`, `licenses_sha256`, `source_url` and `source_sha256` from its run summary into the matching lock file. The release workflow fails while any of these is still `PENDING…`.
 2. Choose the next semantic version, such as `1.0.2`.
 3. On a new branch from an up-to-date `main`, update the `version` field in `Cargo.toml`, then run `cargo check` so `Cargo.lock` records the new version.
 4. In `CHANGELOG.md`, add a `## [1.0.2] - YYYY-MM-DD` heading below `## [Unreleased]`, so the unreleased entries move under the new version.
@@ -480,4 +483,4 @@ Releases are Windows x86_64 GitHub Releases created by `.github/workflows/releas
    git push origin v1.0.2
    ```
 
-Pushing the tag starts the Windows release workflow. It builds and tests the project, downloads the libmpv DLL pinned in `third_party/libmpv.lock` (verifying its SHA-256 and running the video tests against it), packages `fehrust.exe`, `libmpv-2.dll`, `README.md`, `CHANGELOG.md`, `THIRD_PARTY_NOTICES.md`, and `LICENSE` into a versioned Windows ZIP, creates and validates the Inno Setup installer, signs build provenance for both, and publishes them with the provenance file (`fehrust-v*.intoto.jsonl`) in a GitHub Release with generated release notes.
+Pushing the tag starts the Windows release workflow. On an x86_64 and an ARM64 runner, it builds and tests the project, downloads the libmpv DLL pinned in that architecture's lock file (verifying its SHA-256 and running the video tests against it), packages `fehrust.exe`, `libmpv-2.dll`, `README.md`, `CHANGELOG.md`, `THIRD_PARTY_NOTICES.md`, and `LICENSE` into a versioned Windows ZIP, creates and validates the Inno Setup installer, and, once both architectures pass, signs build provenance for all four files and publishes them with the provenance file (`fehrust-v*.intoto.jsonl`) in a GitHub Release with generated release notes.

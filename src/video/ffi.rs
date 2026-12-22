@@ -237,7 +237,7 @@ mod tests {
 
     #[test]
     #[cfg(target_pointer_width = "64")]
-    fn struct_layouts_match_client_h_on_x64() {
+    fn struct_layouts_match_client_h_on_64_bit() {
         assert_eq!(size_of::<mpv_event>(), 24);
         assert_eq!(offset_of!(mpv_event, reply_userdata), 8);
         assert_eq!(offset_of!(mpv_event, data), 16);

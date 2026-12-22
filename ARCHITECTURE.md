@@ -83,7 +83,7 @@ EXIF orientation (`exif.rs`) is applied to the view before zoom-to-fit, so a tur
 - `player.rs` renders into a disabled child window of the main window.
 - `view.rs` maps fehrust's zoom, pan, rotation and flips onto mpv properties.
 
-`third_party/libmpv.lock` pins the DLL's download URL and SHA-256. `third_party/libmpv/fetch.ps1` downloads the DLL and checks that hash. The `libmpv` workflow builds an LGPL DLL in a container and publishes it as a prerelease.
+`third_party/libmpv.lock` (x86_64) and `third_party/libmpv-arm64.lock` pin the DLL's download URL and SHA-256. `third_party/libmpv/fetch.ps1` downloads the DLL and checks that hash. The `libmpv` workflow builds an LGPL DLL in a container and publishes it as a prerelease.
 
 ## Paths
 
@@ -127,10 +127,10 @@ CI enforces formatting, clippy with warnings as errors, the tests, and at least 
 
 ## Build and release
 
-- **CI** (`ci.yml`): formatting, clippy, build and tests, coverage, and a check that the installer can be built.
+- **CI** (`ci.yml`): formatting, clippy, build and tests, coverage, and a check that the installer can be built. On ARM64 it also installs and uninstalls the result (`installer/validate.ps1`, shared with the release workflow) and runs the video tests.
 - **Release** (`release.yml`): runs on a `v*` tag.
-  - A read-only job checks that the tag matches `Cargo.toml` and that the changelog has a section for it, runs clippy and `cargo audit`, builds and tests, and smoke-tests the binary.
+  - A read-only job, run once on x86_64 and once on ARM64, checks that the tag matches `Cargo.toml` and that the changelog has a section for it, runs clippy and `cargo audit`, builds and tests, and smoke-tests the binary.
   - The same job then builds the ZIP and the Inno Setup installer (`installer/fehrust.iss`), installs and uninstalls it to check the result, and uploads both files.
-  - A separate job with write access signs build provenance for both files and publishes the GitHub Release.
+  - A separate job with write access signs build provenance for both architectures' files and publishes the GitHub Release.
 
 The installer is per-user. It adds its folder to the user `PATH` as a `REG_EXPAND_SZ` value, and adds Open With entries for the image and video formats fehrust supports.

@@ -3,10 +3,22 @@ name: libmpv
 # Builds an LGPL libmpv-2.dll with third_party/libmpv/ and publishes it as a
 # prerelease with its licences and corresponding source. Afterwards copy the
 # values from the run summary (tag, url, sha256, licenses_*, source_*) into
-# third_party/libmpv.lock so release.yml ships it.
+# third_party/libmpv.lock (x86_64) or third_party/libmpv-arm64.lock (arm64) so
+# release.yml ships it.
 
 on:
   workflow_dispatch:
+    inputs:
+      arch:
+        description: Architecture of the DLL
+        type: choice
+        options: [x86_64, arm64]
+        default: x86_64
+
+run-name: libmpv (${{ inputs.arch }})
+
+env:
+  ARCH: ${{ inputs.arch }}
 
 # The long build runs with a read-only token; only the short publish job,
 # which runs none of the build's code, can write releases.
@@ -14,8 +26,11 @@ permissions:
   contents: read
 
 jobs:
-  build:
-    name: Build libmpv
+  # ARM64 needs a Clang built from source. With libmpv itself that could exceed
+  # the time limit of one job, so it is a job of its own.
+  toolchain:
+    name: Build Clang (arm64)
+    if: inputs.arch == 'arm64'
     runs-on: ubuntu-latest
     timeout-minutes: 350
     steps:
@@ -23,6 +38,55 @@ jobs:
 
       - name: Build container image
         run: docker build -t libmpv-builder third_party/libmpv
+
+      - name: Build the toolchain
+        run: |
+          docker volume create libmpv-work
+          docker run --rm \
+            -v libmpv-work:/work \
+            -v "$GITHUB_WORKSPACE/third_party/libmpv/build.sh:/build.sh:ro" \
+            --user root libmpv-builder \
+            bash -c "chown builder /work && exec su builder -c 'bash /build.sh $ARCH toolchain'"
+
+      - name: Pack the work volume
+        run: |
+          docker run --rm -v libmpv-work:/work:ro -v "$RUNNER_TEMP:/pack" --user root libmpv-builder \
+            bash -c 'set -o pipefail; tar --numeric-owner -C /work -cf - . | zstd -T0 -q -o /pack/libmpv-work.tar.zst'
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: libmpv-work
+          path: ${{ runner.temp }}/libmpv-work.tar.zst
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+
+  build:
+    name: Build libmpv
+    needs: toolchain
+    # The toolchain job is skipped for x86_64.
+    if: ${{ !cancelled() && (needs.toolchain.result == 'success' || needs.toolchain.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build container image
+        run: docker build -t libmpv-builder third_party/libmpv
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.arch == 'arm64'
+        with:
+          name: libmpv-work
+          path: ${{ runner.temp }}/pack
+
+      - name: Unpack the toolchain
+        if: inputs.arch == 'arm64'
+        run: |
+          docker volume create libmpv-work
+          docker run --rm -v libmpv-work:/work -v "$RUNNER_TEMP/pack:/pack:ro" --user root libmpv-builder \
+            bash -c 'set -o pipefail; zstd -dcq /pack/libmpv-work.tar.zst | tar --numeric-owner -C /work -xpf -'
+          rm -rf "$RUNNER_TEMP/pack"
 
       - name: Build libmpv-2.dll
         run: |
@@ -34,12 +98,12 @@ jobs:
             -v "$RUNNER_TEMP/out:/out" \
             -v "$GITHUB_WORKSPACE/third_party/libmpv/build.sh:/build.sh:ro" \
             --user root libmpv-builder \
-            bash -c 'chown builder /work && exec su builder -c "bash /build.sh"'
+            bash -c "chown builder /work && exec su builder -c 'bash /build.sh $ARCH'"
           docker run --rm \
             -v libmpv-work:/work \
             -v "$RUNNER_TEMP/out:/out" \
             -v "$GITHUB_WORKSPACE/third_party/libmpv/collect-evidence.sh:/collect-evidence.sh:ro" \
-            --user builder libmpv-builder bash /collect-evidence.sh
+            --user builder libmpv-builder bash /collect-evidence.sh "$ARCH"
 
       - name: Verify licence evidence
         run: |
@@ -82,6 +146,8 @@ jobs:
   publish:
     name: Publish libmpv prerelease
     needs: build
+    # Without this, the toolchain job skipped for x86_64 would skip this one too.
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -105,13 +171,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag="libmpv-$(date -u +%Y%m%d)-${{ github.run_number }}"
+          case "$ARCH" in x86_64) name=libmpv ;; *) name="libmpv-$ARCH" ;; esac
+          tag="$name-$(date -u +%Y%m%d)-${{ github.run_number }}"
           out="$RUNNER_TEMP/out"
           gh release create "$tag" \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --prerelease --latest=false \
-            --title "libmpv $tag (LGPL build)" \
-            --notes "LGPL libmpv-2.dll built by .github/workflows/libmpv.yml from third_party/libmpv at ${GITHUB_SHA}. SHA-256: $(cut -d' ' -f1 "$out/libmpv-2.dll.sha256"). Licence files of the bundled libraries: libmpv-licenses.zip (SHA-256 $(cat "$out/libmpv-licenses.zip.sha256")). Corresponding source of every linked library: libmpv-source.tar.xz (SHA-256 $(cat "$out/libmpv-source.tar.xz.sha256")); exact revisions in package-revisions.txt." \
+            --title "libmpv $tag (LGPL build, $ARCH)" \
+            --notes "LGPL libmpv-2.dll for $ARCH Windows built by .github/workflows/libmpv.yml from third_party/libmpv at ${GITHUB_SHA}. SHA-256: $(cut -d' ' -f1 "$out/libmpv-2.dll.sha256"). Licence files of the bundled libraries: libmpv-licenses.zip (SHA-256 $(cat "$out/libmpv-licenses.zip.sha256")). Corresponding source of every linked library: libmpv-source.tar.xz (SHA-256 $(cat "$out/libmpv-source.tar.xz.sha256")); exact revisions in package-revisions.txt." \
             "$out/libmpv-2.dll" "$out/libmpv-2.dll.sha256" \
             "$out/libmpv-licenses.zip" "$out/libmpv-licenses.zip.sha256" \
             "$out/mpv-license-config.txt" "$out/ffmpeg-config.log" "$out/versions.txt" \
