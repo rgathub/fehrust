@@ -20,7 +20,7 @@ A fast, keyboard-driven image viewer for **Windows**, inspired by [feh](https://
 - **Desktop integration** — set wallpaper, fullscreen, multi-monitor, HiDPI, context menus
 - **HTTP/HTTPS** image fetching with local caching
 - **File watching** for auto-reload on changes
-- **Custom actions** — run shell commands with format string expansion
+- **Custom actions** — run programs with format string expansion
 - **Info command overlay** — `--info CMD` shows a command's output for each file, like feh
 
 ## Installation
@@ -108,7 +108,7 @@ fehrust -S size -n C:\Photos
 fehrust --min-dimension 1920x1080 C:\Photos
 
 # Custom actions on numeric keys
-fehrust --action1 "explorer /select,%f" --action2 "copy %f C:\Favorites\" C:\Photos
+fehrust --action1 "explorer /select,%f" --action2 "mspaint %f" C:\Photos
 
 # Load images from a URL
 fehrust https://example.com/image.jpg
@@ -326,6 +326,11 @@ The command is split into arguments before expansion, so a file name with
 spaces stays one argument; use double quotes to group words, such as a
 program path with spaces.
 
+Actions start a program directly, not through a shell, so commands built into
+`cmd` such as `copy` don't work. Avoid passing `%f` or `%n` to `cmd /c` or
+`powershell -Command`: those read the file name again as part of the command, so
+a file with a crafted name could run commands of its own.
+
 ## Architecture
 
 ```
@@ -350,7 +355,7 @@ src/
 ├── format.rs         Format string (%f, %u, etc.) expansion
 ├── transforms.rs     Zoom/pan math helpers
 ├── wallpaper.rs      Desktop wallpaper setting via Win32 registry + API
-├── actions.rs        Custom shell command execution
+├── actions.rs        Custom action execution
 ├── info_command.rs   --info command runner (cmd, job object, timeout, output cap)
 ├── metrics.rs        --performance-metrics timing log
 ├── video/            libmpv playback: DLL loading (ffi), player, zoom/rotate view

@@ -100,7 +100,7 @@ These are the security-sensitive paths, because file names come from whoever mad
   - `format.rs::expand_command` expands the template; `info_command.rs` runs it through `cmd /D /S /C`.
   - `%f`, `%n`, `%F` and `%N` are always written as one quoted argument, with `%` escaped. A file name can therefore never become cmd syntax.
   - The command runs in a job object, with a timeout and a cap on its output, and everything it starts is stopped with it.
-- **Custom actions** (`actions.rs`) run with no shell. The template is split into arguments *before* `%f` and `%n` are filled in, so a file name with spaces stays one argument.
+- **Custom actions** (`actions.rs`) run with no shell. The template is split into arguments *before* `%f` and `%n` are filled in, so a file name with spaces stays one argument. That does not protect an action that starts a shell itself, such as `cmd /c`, which reads the file name again as part of its command.
 
 ## Other modules
 
@@ -130,7 +130,7 @@ CI enforces formatting, clippy with warnings as errors, the tests, and at least 
 - **CI** (`ci.yml`): formatting, clippy, build and tests, coverage, and a check that the installer can be built. On ARM64 it also installs and uninstalls the result (`installer/validate.ps1`, shared with the release workflow) and runs the video tests.
 - **Release** (`release.yml`): runs on a `v*` tag.
   - Two read-only jobs run side by side, each once on x86_64 and once on ARM64. One runs clippy.
-  - The other checks that the tag matches `Cargo.toml` and that the changelog has a section for it, runs `cargo audit` (on x86_64 only, as it just reads `Cargo.lock`), builds, smoke-tests the binary and runs the tests. It uses no build cache, so everything published is compiled from the pinned sources.
+  - The other checks that the tag matches `Cargo.toml` and that the changelog has a section for it, runs `cargo audit` (on x86_64 only, as it just reads `Cargo.lock`), builds, smoke-tests the binary and runs the tests. It uses no build cache, so `fehrust.exe` is compiled in that run from the sources `Cargo.lock` pins. `libmpv-2.dll` is a prebuilt download, checked against the SHA-256 in its lock file.
   - The build job then builds the ZIP and the Inno Setup installer (`installer/fehrust.iss`), installs and uninstalls it to check the result, and uploads both files.
   - Once both have passed, a separate job with write access signs build provenance for both architectures' files and publishes the GitHub Release.
 

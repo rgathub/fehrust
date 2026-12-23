@@ -74,18 +74,22 @@ reviewed consistently.
   validate the completed file before the rename, reject truncated or invalid
   cached entries, and add tests for interrupted downloads, response-size limits,
   redirects, and invalid content.
-- [ ] **Bound image decoding resources.** Images over 100 megapixels or 512 MB
-  decoded are already rejected, as are animations over 512 MB. Still to do: make
-  the limits configurable.
+- [ ] **Bound image decoding resources.** The main view already rejects
+  images over 100 megapixels or 512 MB decoded, and shows an animated GIF that
+  would decode to more than 512 MB as a still image. Still to do: apply the
+  limits to thumbnails, `--loadable` and `--unloadable`, and make them
+  configurable.
 - [ ] **Make destructive file operations recoverable.** Deletes already use the
   Recycle Bin where possible, and Windows asks before a permanent delete on a
   local drive (network shares have no Recycle Bin and delete without asking).
   Moves never overwrite, and a cross-volume move removes its copy if the original
   can't be deleted. Still to do: test permission failures, read-only files, and
   partial failures.
-- [x] **Harden custom action execution.** Actions run without a shell, and the
-  command is split into arguments before file names are filled in, so a name
-  can't add arguments. Tests cover quoted arguments and names with spaces.
+- [ ] **Harden custom action execution.** fehrust already starts the program
+  without a shell and splits the command into arguments before file names are
+  filled in, with tests for quoted arguments and names with spaces. The README
+  warns about actions that start a shell themselves. Still to do: test empty
+  substitutions and file names with shell metacharacters.
 - [ ] **Close file-watcher lifecycles.** Watcher threads are already stopped and
   joined, and their notification handles closed, with a test for stopping one.
   Still to do: test rapid window open/close cycles.
