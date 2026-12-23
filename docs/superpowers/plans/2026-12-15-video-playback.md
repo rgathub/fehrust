@@ -1,3 +1,5 @@
+> **Note:** this is the original plan from 2026-12-15, kept for history. It may not match the current code.
+
 # Video Playback Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.

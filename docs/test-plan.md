@@ -18,16 +18,18 @@ cargo install cargo-llvm-cov
 cargo llvm-cov --all-features --workspace --summary-only
 ```
 
-CI runs the same coverage command and uploads an LCOV artifact for each push
-and pull request.
+CI measures the same coverage and uploads an LCOV artifact for each pull
+request and each push to `main`.
 
 ## Current automated coverage
 
-The current suite contains 147 unit tests and 8 integration tests:
+The current suite contains 321 unit tests and 8 integration tests. Seven of the
+unit tests are ignored by default: six need `libmpv-2.dll`, and one uses the
+real Recycle Bin. CI runs the tests on x86_64 and ARM64.
 
 | Suite | Coverage |
 |-------|----------|
-| Unit tests in `src/` and sibling `*_tests.rs` modules | Configuration parsing, format expansion, action expansion, EXIF formatting/orientation, file-list navigation/sorting/persistence, key bindings, overlay formatting, renderer matrix math, and transform math |
+| Unit tests in `src/` and sibling `*_tests.rs` modules | Configuration parsing, format and action expansion, `--info` commands, EXIF formatting/orientation, file-list navigation/sorting/persistence, recursive scans, delete/move/save, rotate-and-save, image decoding, GIF animation, video playback and view mapping, remote-image caching, file watching, thumbnail layout, wallpaper values, path conversion, key bindings, overlay formatting, renderer matrix math, and transform math |
 | `tests/cli_test.rs` | `--help`, `--version`, list mode, and custom-list mode |
 | `tests/image_loader_test.rs` | Windows fixture discovery, fixture metadata, and the CLI `--loadable` path |
 | `tests/ui_smoke_test.rs` | Native window creation, visibility, resize handling, and clean shutdown |

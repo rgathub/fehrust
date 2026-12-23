@@ -129,8 +129,9 @@ CI enforces formatting, clippy with warnings as errors, the tests, and at least 
 
 - **CI** (`ci.yml`): formatting, clippy, build and tests, coverage, and a check that the installer can be built. On ARM64 it also installs and uninstalls the result (`installer/validate.ps1`, shared with the release workflow) and runs the video tests.
 - **Release** (`release.yml`): runs on a `v*` tag.
-  - A read-only job, run once on x86_64 and once on ARM64, checks that the tag matches `Cargo.toml` and that the changelog has a section for it, runs clippy and `cargo audit`, builds and tests, and smoke-tests the binary.
-  - The same job then builds the ZIP and the Inno Setup installer (`installer/fehrust.iss`), installs and uninstalls it to check the result, and uploads both files.
-  - A separate job with write access signs build provenance for both architectures' files and publishes the GitHub Release.
+  - Two read-only jobs run side by side, each once on x86_64 and once on ARM64. One runs clippy.
+  - The other checks that the tag matches `Cargo.toml` and that the changelog has a section for it, runs `cargo audit` (on x86_64 only, as it just reads `Cargo.lock`), builds, smoke-tests the binary and runs the tests. It uses no build cache, so everything published is compiled from the pinned sources.
+  - The build job then builds the ZIP and the Inno Setup installer (`installer/fehrust.iss`), installs and uninstalls it to check the result, and uploads both files.
+  - Once both have passed, a separate job with write access signs build provenance for both architectures' files and publishes the GitHub Release.
 
 The installer is per-user. It adds its folder to the user `PATH` as a `REG_EXPAND_SZ` value, and adds Open With entries for the image and video formats fehrust supports.
