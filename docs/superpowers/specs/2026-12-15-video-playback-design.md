@@ -1,3 +1,5 @@
+> **Note:** this is the original design from 2026-12-15, kept for history. It may not match the current code.
+
 # Video playback design
 
 ## Intent

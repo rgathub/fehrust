@@ -2,9 +2,9 @@
 
 ## Current scope
 
-fehrust is a Windows-only image viewer written in Rust. It uses Win32 for
-windows and input, Direct2D and DirectWrite for rendering, and Windows
-Imaging Component (WIC) for image decoding. Released binaries target
+fehrust is a Windows-only image and video viewer written in Rust. It uses Win32
+for windows and input, Direct2D and DirectWrite for rendering, Windows Imaging
+Component (WIC) for image decoding, and libmpv for video. Released binaries target
 Windows x86_64 and ARM64.
 
 The project intentionally does not provide a cross-platform GUI abstraction.
@@ -19,24 +19,26 @@ Features that depend on X11, POSIX signals, terminal control, or feh's
 | Window and message loop | Win32 through `windows` |
 | Rendering and text | Direct2D and DirectWrite |
 | Image decoding and saving | WIC through `windows` |
+| Video playback | libmpv, loaded at run time |
 | EXIF metadata | `kamadak-exif` |
 | HTTP image loading | synchronous `ureq`, cached in a temporary directory |
 | Directory traversal | `walkdir` |
 | Natural sorting | `natord` |
-| File watching | Win32 `ReadDirectoryChangesW` |
+| File watching | Win32 `FindFirstChangeNotificationW` |
 | Installer | Inno Setup per-user installer |
 
-The main modules are described in the architecture section of the
-[README](../README.md). The implementation is currently organized around:
+[ARCHITECTURE.md](../ARCHITECTURE.md) describes the modules and how they fit
+together. The implementation is currently organized around:
 
 - CLI and early-exit modes in `config.rs` and `app/modes.rs`; application
-  state and orchestration remain in `app.rs`.
+  state is in `app.rs`, with its methods split by concern under `app/`.
 - File discovery, sorting, filtering, navigation, and file-list persistence
   in `filelist.rs`.
 - WIC loading/saving in `image_loader.rs`.
 - Win32 windowing and event dispatch in `window.rs` and `input.rs`.
 - Direct2D rendering in `renderer.rs`.
 - Thumbnail/index rendering in `thumbnail.rs`.
+- Video playback in `video/`, and `--info` commands in `info_command.rs`.
 - Wallpaper, file watching, menus, actions, and JPEG rotation in their
   respective modules.
 
@@ -47,10 +49,12 @@ The current release includes:
 - Single-image, slideshow, thumbnail, index, multi-window, and list modes.
 - Recursive discovery, sorting, randomization, dimension filtering, and
   file-list load/save.
+- Video playback with sound, and animated GIFs.
 - Zoom, pan, rotate, flip, fullscreen, borderless, HiDPI, and overlays.
 - EXIF display and orientation handling.
 - Wallpaper integration and supported image file associations.
 - HTTP/HTTPS image loading, temporary caching, and file auto-reload.
+- `--info` command output in the info overlay.
 - Custom actions, image save, deletion, moving, and lossless JPEG rotation.
 
 The authoritative user-facing option and shortcut reference is
@@ -65,31 +69,33 @@ reviewed consistently.
 
 ### P0 — security and data integrity
 
-- [ ] **Make remote-image caching transactional.** Write downloads to a
-  temporary file, validate the completed file, then atomically rename it into
-  the cache. Reject truncated or invalid cached entries and add tests for
-  interrupted downloads, response-size limits, redirects, and invalid
-  content.
-- [ ] **Bound image decoding resources.** Enforce configurable pixel and
-  decoded-memory limits before creating full WIC bitmaps. Reject or clearly
-  report images that exceed the limits, including decompression-bomb-style
-  inputs.
-- [ ] **Make destructive file operations recoverable.** Require confirmation
-  for permanent deletion, prefer the Windows Recycle Bin, and add collision
-  handling plus rollback guarantees for cross-volume moves. Test permission
-  failures, existing targets, read-only files, and partial failures.
-- [ ] **Harden custom action execution.** Parse Windows command arguments with
-  path-safe quoting instead of whitespace splitting, preserve spaces and
-  special characters in substitutions, and document the trust model. Add
-  tests for quoted arguments, empty substitutions, and filenames containing
-  shell metacharacters.
-- [ ] **Close file-watcher lifecycles.** Add cancellation and shutdown
-  signaling so watcher threads and native notification handles are released
-  when a window closes. Do not post messages to destroyed windows; test
-  shutdown and rapid open/close cycles.
-- [ ] **Harden release supply-chain controls.** Publish SHA-256 checksums and
-  an SBOM, use least-privilege workflow permissions, pin third-party actions
-  to reviewed versions, and add artifact-signing provenance where practical.
+- [ ] **Make remote-image caching transactional.** Downloads already go to a
+  temporary file that is renamed into the cache, with a size limit. Still to do:
+  validate the completed file before the rename, reject truncated or invalid
+  cached entries, and add tests for interrupted downloads, response-size limits,
+  redirects, and invalid content.
+- [ ] **Bound image decoding resources.** The main view already rejects
+  images over 100 megapixels or 512 MB decoded, and shows an animated GIF that
+  would decode to more than 512 MB as a still image. Still to do: apply the
+  limits to thumbnails, `--loadable` and `--unloadable`, and make them
+  configurable.
+- [ ] **Make destructive file operations recoverable.** Deletes already use the
+  Recycle Bin where possible, and Windows asks before a permanent delete on a
+  local drive (network shares have no Recycle Bin and delete without asking).
+  Moves never overwrite, and a cross-volume move removes its copy if the original
+  can't be deleted. Still to do: test permission failures, read-only files, and
+  partial failures.
+- [ ] **Harden custom action execution.** fehrust already starts the program
+  without a shell and splits the command into arguments before file names are
+  filled in, with tests for quoted arguments and names with spaces. The README
+  warns about actions that start a shell themselves. Still to do: test empty
+  substitutions and file names with shell metacharacters.
+- [ ] **Close file-watcher lifecycles.** Watcher threads are already stopped and
+  joined, and their notification handles closed, with a test for stopping one.
+  Still to do: test rapid window open/close cycles.
+- [ ] **Harden release supply-chain controls.** Workflow permissions are already
+  least-privilege, third-party actions are pinned to commits, and releases have
+  signed build provenance. Still to do: publish SHA-256 checksums and an SBOM.
 
 ### P1 — performance and responsiveness
 
@@ -121,12 +127,11 @@ reviewed consistently.
 - [ ] **Add WIC format and metadata fixtures.** Include representative formats
   and EXIF orientations supported by the extension filter, and verify that
   unsupported or multi-frame images fail or degrade predictably.
-- [ ] **Add GUI smoke tests.** Exercise window creation, navigation,
-  resize/HiDPI, slideshow shutdown, thumbnail scrolling, multi-window mode,
-  and device-loss recovery on the Windows CI runner.
-- [ ] **Set coverage and regression gates.** Establish a baseline for
-  non-GUI code, publish it in CI, and fail coverage checks only when the
-  threshold policy is documented and the measured scope is stable.
+- [ ] **Add GUI smoke tests.** CI already tests window creation, resizing and
+  clean shutdown. Still to do: navigation, HiDPI, slideshow shutdown, thumbnail
+  scrolling, multi-window mode, and device-loss recovery.
+- [x] **Set coverage and regression gates.** CI fails below 55% line coverage;
+  the baseline and what it covers are in the [test plan](test-plan.md).
 
 ### P3 — user experience and maintainability
 
@@ -140,7 +145,7 @@ reviewed consistently.
   labels where Win32 controls are exposed.
 - [ ] **Expand supported image handling.** Detect formats using WIC capability
   or decode probing rather than relying only on a fixed extension list, and
-  define behavior for animated formats.
+  define behavior for animated formats other than GIF.
 
 Tasks should be moved to the changelog and README only after they are
 implemented and verified; this section is intentionally the source of truth
