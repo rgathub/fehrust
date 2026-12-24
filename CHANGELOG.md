@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-24
+
+No changes to the program itself.
+
+### Changed
+
+- CI fails when `Cargo.lock` is out of date, so it builds and tests the dependency versions that releases use.
+- The documentation is up to date with 1.3.0.
+
 ## [1.3.0] - 2026-12-22
 
 ### Added
