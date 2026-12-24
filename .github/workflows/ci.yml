@@ -54,7 +54,7 @@ jobs:
             target
           key: ${{ runner.os }}-${{ runner.arch }}-cargo-clippy-${{ steps.rust.outputs.cachekey }}-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-clippy-${{ steps.rust.outputs.cachekey }}-
-      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo clippy --locked --all-targets -- -D warnings
       - name: Prune the cache
         if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
         run: |
@@ -86,8 +86,8 @@ jobs:
             target
           key: ${{ runner.os }}-${{ runner.arch }}-cargo-build-${{ steps.rust.outputs.cachekey }}-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-build-${{ steps.rust.outputs.cachekey }}-
-      - run: cargo build --release
-      - run: cargo test
+      - run: cargo build --locked --release
+      - run: cargo test --locked
         env:
           FEHRUST_REQUIRE_UI_TEST: "1"
       - name: Upload release binary
@@ -130,8 +130,8 @@ jobs:
             target
           key: ${{ runner.os }}-${{ runner.arch }}-cargo-build-${{ steps.rust.outputs.cachekey }}-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-build-${{ steps.rust.outputs.cachekey }}-
-      - run: cargo build --release
-      - run: cargo test
+      - run: cargo build --locked --release
+      - run: cargo test --locked
         env:
           FEHRUST_REQUIRE_UI_TEST: "1"
       - name: Download and verify libmpv
@@ -141,7 +141,7 @@ jobs:
         shell: pwsh
         run: |
           $env:FEHRUST_MPV_DIR = (Resolve-Path "target/release").Path
-          cargo test -- --ignored video
+          cargo test --locked -- --ignored video
       - name: Install Inno Setup
         shell: pwsh
         run: choco install innosetup --version 6.7.1 --allow-downgrade --no-progress --yes
@@ -204,7 +204,7 @@ jobs:
       - name: Run tests with coverage
         run: |
           cargo llvm-cov clean --workspace
-          cargo llvm-cov --all-features --workspace --no-report
+          cargo llvm-cov --locked --all-features --workspace --no-report
       - name: Generate coverage report
         run: cargo llvm-cov report --summary-only --fail-under-lines 55
       - name: Generate LCOV artifact

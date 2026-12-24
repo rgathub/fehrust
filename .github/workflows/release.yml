@@ -132,7 +132,7 @@ jobs:
           FEHRUST_MPV_DIR: target/release
         run: |
           $env:FEHRUST_MPV_DIR = (Resolve-Path "target/release").Path
-          cargo test -- --ignored video
+          cargo test --locked -- --ignored video
 
       - name: Install Inno Setup
         shell: pwsh
