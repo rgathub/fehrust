@@ -203,7 +203,7 @@ jobs:
       # The tests run once; both reports are made from that run.
       - name: Run tests with coverage
         run: |
-          cargo llvm-cov clean --workspace
+          cargo llvm-cov clean --locked --workspace
           cargo llvm-cov --locked --all-features --workspace --no-report
       - name: Generate coverage report
         run: cargo llvm-cov report --summary-only --fail-under-lines 55
