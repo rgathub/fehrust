@@ -46,7 +46,7 @@ repository's release workflow. To check a download with the [GitHub CLI](https:/
 the version you downloaded:
 
 ```powershell
-$version = "1.3.0"
+$version = "1.3.1"
 gh attestation verify "fehrust-$version-windows-x86_64-setup.exe" --repo rgathub/fehrust --signer-workflow rgathub/fehrust/.github/workflows/release.yml --source-ref "refs/tags/v$version"
 ```
 
