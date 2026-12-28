@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [1.3.2] - 2026-12-28
+
+No changes to the program itself.
+
 ### Security
 
 - Release notes now link to VirusTotal reports for the ZIPs and installers.
