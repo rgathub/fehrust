@@ -220,9 +220,16 @@ jobs:
     needs: publish
     runs-on: ubuntu-latest
     permissions:
-      contents: write # add the report links to the release notes
+      contents: write # add the scan results to the release notes
+    timeout-minutes: 45
     steps:
-      - uses: crazy-max/ghaction-virustotal@f1336121fcf007c1be06694d681d6ed959ed2ac4 # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - id: scan
+        uses: crazy-max/ghaction-virustotal@f1336121fcf007c1be06694d681d6ed959ed2ac4 # v5.1.0
         with:
           vt_api_key: ${{ secrets.VT_API_KEY }}
           release_id: ${{ needs.publish.outputs.release_id }}
@@ -232,3 +239,13 @@ jobs:
           files: |
             \.exe$
             \.zip$
+
+      # The action only adds links. This waits for the scans to finish and
+      # replaces them with a table of detection counts.
+      - name: Add detection counts to the release notes
+        env:
+          ANALYSIS: ${{ steps.scan.outputs.analysis }}
+          RELEASE_ID: ${{ needs.publish.outputs.release_id }}
+          GITHUB_TOKEN: ${{ github.token }}
+          VT_API_KEY: ${{ secrets.VT_API_KEY }}
+        run: python3 .github/scripts/virustotal_notes.py

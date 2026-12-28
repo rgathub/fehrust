@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Security
+
+- Release notes now show how many VirusTotal engines flagged each ZIP and installer, next to the report links.
+
 ## [1.3.2] - 2026-12-28
 
 No changes to the program itself.
