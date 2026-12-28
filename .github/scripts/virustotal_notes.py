@@ -53,15 +53,15 @@ def fetch_result(url):
 
 def row(name, url, result):
     if result is None:
-        return f"| [`{name}`]({url}) | See report | |"
+        return f"| `{name}` | Not ready | | [View on VirusTotal]({url}) |"
     stats, when, link = result
     flagged = stats["malicious"] + stats["suspicious"]
     # Engines that timed out or do not support the file type gave no verdict.
     total = flagged + stats["undetected"] + stats["harmless"]
     if total == 0:
-        return f"| [`{name}`]({url}) | See report | |"
+        return f"| `{name}` | Not ready | | [View on VirusTotal]({url}) |"
     day = datetime.fromtimestamp(when, timezone.utc).date()
-    return f"| [`{name}`]({link}) | {flagged} / {total} | {day} |"
+    return f"| `{name}` | {flagged} / {total} | {day} | [View on VirusTotal]({link}) |"
 
 
 def collect(files):
@@ -101,8 +101,8 @@ def main():
             START,
             "### VirusTotal",
             "",
-            "| File | Detections | Scanned (UTC) |",
-            "|---|---|---|",
+            "| File | Detections | Scanned (UTC) | Report |",
+            "|---|---|---|---|",
             *(row(name, url, results.get(name)) for name, url in files),
             "",
             "Counts are from the scan date. The linked reports show the latest results.",
