@@ -5,6 +5,7 @@ Runs in release.yml after crazy-max/ghaction-virustotal, whose `analysis` output
 time keeps a plain link, so a slow or failing VirusTotal never fails the job.
 """
 
+import http.client
 import json
 import os
 import re
@@ -30,34 +31,36 @@ def request(url, headers, method="GET", body=None):
 
 
 def fetch_result(url):
-    """Return (stats, unix time, SHA-256), or None if the scan is not finished."""
-    headers = {"x-apikey": os.environ["VT_API_KEY"]}
+    """Return (stats, unix time, report link), or None if the scan is not finished."""
+    # Trimmed, as the action trims it: a pasted secret can end in a newline.
+    headers = {"x-apikey": os.environ["VT_API_KEY"].strip()}
     if match := re.search(r"/file-analysis/([^/]+)", url):
         reply = request(f"{VT_API}/analyses/{match[1]}", headers)
         attributes = reply["data"]["attributes"]
         if attributes["status"] != "completed":
             return None
-        return attributes["stats"], attributes["date"], reply["meta"]["file_info"]["sha256"]
+        sha256 = reply.get("meta", {}).get("file_info", {}).get("sha256")
+        link = f"https://www.virustotal.com/gui/file/{sha256}/detection" if sha256 else url
+        return attributes["stats"], attributes["date"], link
     # The action links to the file itself when VirusTotal already had it.
     if match := re.search(r"/file/([0-9a-f]{64})", url):
         attributes = request(f"{VT_API}/files/{match[1]}", headers)["data"]["attributes"]
         if not attributes.get("last_analysis_date"):
             return None
-        return attributes["last_analysis_stats"], attributes["last_analysis_date"], match[1]
+        return attributes["last_analysis_stats"], attributes["last_analysis_date"], url
     raise ValueError(f"unexpected report link {url}")
 
 
 def row(name, url, result):
     if result is None:
         return f"| [`{name}`]({url}) | See report | |"
-    stats, when, sha256 = result
+    stats, when, link = result
     flagged = stats["malicious"] + stats["suspicious"]
     # Engines that timed out or do not support the file type gave no verdict.
     total = flagged + stats["undetected"] + stats["harmless"]
     if total == 0:
         return f"| [`{name}`]({url}) | See report | |"
     day = datetime.fromtimestamp(when, timezone.utc).date()
-    link = f"https://www.virustotal.com/gui/file/{sha256}/detection"
     return f"| [`{name}`]({link}) | {flagged} / {total} | {day} |"
 
 
@@ -73,7 +76,7 @@ def collect(files):
             time.sleep(REQUEST_GAP)
             try:
                 result = fetch_result(url)
-            except (OSError, ValueError, KeyError) as error:
+            except (OSError, http.client.HTTPException, ValueError, KeyError) as error:
                 print(f"{name}: {error!r}, will retry")
                 continue
             if result:
@@ -114,11 +117,14 @@ def main():
     }
     # Read only now, so edits made during the wait are kept.
     body = request(url, headers)["body"] or ""
-    before, start, rest = body.partition(START)
-    _, end, after = rest.partition(END)
-    if not start or not end:
-        raise SystemExit("The release notes have no VirusTotal section to replace.")
-    request(url, headers, "PATCH", {"body": before + section + after})
+    # Whole lines only, as the action matches them: a pull request title in the
+    # generated notes could contain the marker text.
+    starts = list(re.finditer(rf"^{re.escape(START)}(?=\r?$)", body, re.MULTILINE))
+    ends = list(re.finditer(rf"^{re.escape(END)}(?=\r?$)", body, re.MULTILINE))
+    if len(starts) != 1 or len(ends) != 1 or starts[0].start() > ends[0].start():
+        raise SystemExit("The release notes do not have exactly one VirusTotal section.")
+    body = body[: starts[0].start()] + section + body[ends[0].end() :]
+    request(url, headers, "PATCH", {"body": body})
 
 
 if __name__ == "__main__":
