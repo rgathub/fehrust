@@ -179,6 +179,8 @@ jobs:
       contents: write # publish the release
       id-token: write # sign the provenance
       attestations: write # store it on GitHub
+    outputs:
+      release_id: ${{ steps.release.outputs.id }}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -201,6 +203,7 @@ jobs:
         run: cp "$BUNDLE" "fehrust-${RELEASE_TAG}.intoto.jsonl"
 
       - name: Publish release archive, setup installer and provenance
+        id: release
         uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
         with:
           generate_release_notes: true
@@ -209,3 +212,23 @@ jobs:
             fehrust-*.zip
             installer/fehrust-*-setup.exe
             fehrust-*.intoto.jsonl
+
+  # After publishing, so a VirusTotal outage cannot hold up a release, and in its
+  # own job, so the action never gets the token that signs the provenance.
+  virustotal:
+    name: VirusTotal Scan
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # add the report links to the release notes
+    steps:
+      - uses: crazy-max/ghaction-virustotal@f1336121fcf007c1be06694d681d6ed959ed2ac4 # v5.1.0
+        with:
+          vt_api_key: ${{ secrets.VT_API_KEY }}
+          release_id: ${{ needs.publish.outputs.release_id }}
+          update_release_body: true
+          request_rate: 4 # per minute, the free API's limit
+          # Regular expressions matched against the release's asset names.
+          files: |
+            \.exe$
+            \.zip$
