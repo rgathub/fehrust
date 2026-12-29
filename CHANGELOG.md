@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- The README shows the OpenSSF Baseline badge.
+
 ### Security
 
 - Release notes now show how many VirusTotal engines flagged each ZIP and installer, next to the report links.
